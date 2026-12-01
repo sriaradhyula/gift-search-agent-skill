@@ -5,6 +5,8 @@ export const demoScenarios = [
     id: "white-elephant",
     title: "White Elephant under $25",
     brief: examples.whiteElephant,
+    shortlist: ["Mini desktop curling set", "Pocket escape-room puzzle tin", "Desktop ring toss"],
+    rejected: { "Tabletop skee-ball set": "$7 shipping puts the $24 set over budget." },
     turns: [
       {
         scouts: [
@@ -24,9 +26,9 @@ export const demoScenarios = [
         ],
         findings: [
           { names: ["Mini desktop curling set"], note: "The $22 curling set includes a roll-up mat and requires no batteries." },
-          { names: ["Mini desktop curling set"], note: "A small flat table is enough to start a round." },
+          { names: ["Desktop ring toss"], note: "The $21 ring toss sets up on a desk and needs no batteries." },
         ],
-        review: "Shortlist the curling set and puzzle tin. Both can be played at the exchange. Check final delivery costs.",
+        review: "Shortlist the curling set, puzzle tin, and ring toss. All three can be played at the exchange. Check final delivery costs.",
       },
     ],
   },
@@ -34,6 +36,8 @@ export const demoScenarios = [
     id: "coffee",
     title: "Coffee under $75",
     brief: examples.coffee,
+    shortlist: ["Pour-over coffee set", "Insulated travel mug", "Specialty coffee tasting flight"],
+    rejected: { "Burr grinder": "The $72 grinder reaches $84 with shipping." },
     turns: [
       {
         scouts: [
@@ -63,6 +67,8 @@ export const demoScenarios = [
     id: "outdoors",
     title: "Outdoor gifts under $70",
     brief: examples.outdoors,
+    shortlist: ["Insulated picnic backpack", "Insulated travel mug", "Folding trail seat pad"],
+    rejected: { "Hard-sided cooler": "The cooler is bulky to carry and reaches $80 with shipping." },
     turns: [
       {
         scouts: [
@@ -86,9 +92,9 @@ export const demoScenarios = [
         findings: [
           { names: ["Insulated picnic backpack"], note: "I found a $64 picnic backpack that leaves both hands free." },
           { names: ["Insulated picnic backpack"], note: "The same backpack has room for lunch and two drinks." },
-          { names: [], note: "The backpack solves the packing problem flagged in the first turn." },
+          { names: ["Folding trail seat pad"], note: "The backpack solves the packing problem. I also found an $18 folding seat pad for rest stops." },
         ],
-        review: "The scouts agreed on the backpack. Keep it and the travel mug as separate options under $70.",
+        review: "Shortlist the hands-free backpack, travel mug, and folding seat pad as separate options under $70.",
       },
     ],
   },
@@ -96,6 +102,11 @@ export const demoScenarios = [
     id: "creative",
     title: "Creative gifts under $35",
     brief: examples.creative,
+    shortlist: ["Pocket watercolor set", "Watercolor postcard kit", "Pocket sketchbook and pencil"],
+    rejected: {
+      "Watercolor brush set": "They would need to buy paint separately.",
+      "Large acrylic starter kit": "Acrylics are a different medium from the recipient’s preferred watercolor.",
+    },
     turns: [
       {
         scouts: [
@@ -114,10 +125,10 @@ export const demoScenarios = [
           { name: "Kit Contents Scout", persona: "Art kit completeness researcher", focus: "Check what the set includes and what they need to supply." },
         ],
         findings: [
-          { names: ["Pocket watercolor set"], note: "The $32 pocket watercolor set includes paints for a quick sketch." },
-          { names: ["Pocket watercolor set"], note: "Agreed. It’s compact and works with paper they already own." },
+          { names: ["Pocket watercolor set", "Pocket sketchbook and pencil"], note: "The $32 pocket set covers watercolor. The $15 sketchbook and pencil are ready for quick sketches on their own." },
+          { names: ["Watercolor postcard kit"], note: "The $24 postcard kit has both paints and paper. They can send the finished paintings to friends." },
         ],
-        review: "Shortlist the pocket watercolor set. It matches their interests and stays within $35.",
+        review: "Shortlist the pocket watercolor set for painting, the postcard kit for a project, and the sketchbook for quick drawings.",
       },
     ],
   },
@@ -125,6 +136,11 @@ export const demoScenarios = [
     id: "chocolate",
     title: "Chocolate under $55",
     brief: examples.chocolate,
+    shortlist: ["Dark chocolate truffle tasting box", "Single-origin dark chocolate trio", "Dark drinking chocolate kit"],
+    rejected: {
+      "Six-bar tasting set": "The $80 list price exceeds the $55 budget.",
+      "Dark chocolate truffle assortment": "The $50 assortment was sold out in the recorded run.",
+    },
     turns: [
       {
         scouts: [
@@ -143,17 +159,20 @@ export const demoScenarios = [
           { name: "Tasting Guide Scout", persona: "Guided tasting specialist", focus: "Check whether a lower-priced box still works as a tasting gift." },
         ],
         findings: [
-          { names: ["Dark chocolate truffle tasting box"], note: "I found the nine-piece dark chocolate box for $38. That leaves $17 for shipping." },
-          { names: ["Dark chocolate truffle tasting box"], note: "The nine-piece box includes a tasting guide, so it still fits the original brief." },
+          { names: ["Dark chocolate truffle tasting box", "Dark drinking chocolate kit"], note: "The $38 truffle box leaves $17 for shipping. The $24 drinking chocolate kit is an option for someone who likes cocoa." },
+          { names: ["Dark chocolate truffle tasting box", "Single-origin dark chocolate trio"], note: "The truffle box has a guide. The $27 single-origin trio also has notes for comparing three bars." },
         ],
-        review: "Shortlist the $38 tasting box. Confirm the final shipping fee and delivery date before buying.",
+        review: "Shortlist the $38 truffle tasting box, the $27 bar trio, and the $24 drinking chocolate kit. Confirm shipping and arrival dates before buying.",
       },
     ],
   },
 ];
 
 export function createDemoRun(scenario) {
-  const report = runSample(scenario.brief);
+  const report = runSample(scenario.brief, scenario.shortlist);
+  report.leads = Object.entries(scenario.rejected).map(([name, review]) => ({
+    name, review, merchant: null, url: null, fromShopping: false,
+  }));
   const reviewer = {
     id: "review", name: "Gift Reviewer", persona: "Retail and budget specialist",
     focus: "Check the fit and total cost, then share feedback for the next turn.",
@@ -189,7 +208,7 @@ export function createDemoRun(scenario) {
     }
     events.push(
       event("review-start", reviewer, turn, { candidates: [...candidates.values()] }),
-      post(reviewer, turn, review, turn === researchTurns ? "verified" : "decision"),
+      post(reviewer, turn, review, "decision"),
       event("review-complete", reviewer, turn),
       { kind: "turn-complete", turn, researchTurns },
     );

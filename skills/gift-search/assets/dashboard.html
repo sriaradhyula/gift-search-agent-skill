@@ -228,13 +228,14 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 
 .results { display: grid; grid-template-columns: minmax(0, 1fr); gap: 15px; align-items: start; min-width: 0; }
 .results-main { min-width: 0; }
-.workflow-preview { padding: 19px; border: 1px solid var(--warm-line); border-radius: var(--radius); background: var(--warm-paper); }
-.results:has(> .team-panel:not([hidden]), #results-display:not([hidden])) > .workflow-preview { display: none; }
+.workflow-preview { margin-bottom: 16px; padding: 12px 16px; border: 1px solid var(--warm-line); border-radius: var(--radius); background: var(--warm-paper); }
+.dashboard:has(.team-panel:not([hidden]), #results-display:not([hidden])) > .workflow-preview { display: none; }
 .workflow-preview h2 { font-size: 1.12rem; color: var(--green); }
-.workflow-steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin: 13px 0 0; padding: 0; list-style: none; }
-.workflow-steps li { min-width: 0; padding: 10px 12px; border-radius: 8px; background: var(--wash); }
+.workflow-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 9px 0 0; padding: 0; list-style: none; }
+.workflow-steps li { min-width: 0; padding: 8px 10px; border-radius: 8px; background: var(--wash); }
 .workflow-steps h3 { color: var(--green); font-size: .88rem; }
 .workflow-steps p { margin-top: 3px; color: var(--muted); font-size: .78rem; line-height: 1.4; }
+.sample-alternatives { margin-bottom: 12px; padding: 10px 12px; border-radius: 8px; background: var(--wash); color: var(--green); font-size: .83rem; }
 .team-panel {
   color: #fff9ed; background: radial-gradient(ellipse at top right, #234e3b, transparent 70%), #102e24;
   border: 1px solid #264c38; border-top: 3px solid #dca958; border-radius: var(--radius);
@@ -543,6 +544,7 @@ dialog p:not(.card-category) { margin-top: 10px; line-height: 1.5; }
 }
 
 @media (max-width: 570px) {
+  .workflow-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .header-inner { flex-wrap: wrap; gap: 4px 8px; padding-top: 8px; }
   .site-nav { order: 1; width: 100%; min-height: 34px; }
   .header-controls { gap: 8px; }
@@ -568,7 +570,7 @@ dialog p:not(.card-category) { margin-top: 10px; line-height: 1.5; }
       </a>
       <nav class="site-nav" aria-label="Main navigation">
         <a href="#main" aria-current="page">Agent run</a>
-        <a href="https://sriaradhyula.github.io/gift-search-agent-skill/">Skill guide</a>
+        <a id="skill-guide" href="https://sriaradhyula.github.io/gift-search-agent-skill/" target="_blank" rel="noopener">Skill guide</a>
       </nav>
       <div class="header-controls">
         <fieldset class="mode-picker">
@@ -596,6 +598,15 @@ dialog p:not(.card-category) { margin-top: 10px; line-height: 1.5; }
         <p>Find creative White Elephant, Secret Santa, and family gifts. Collaborate with agents to explore ideas and refine your search.</p>
         <button id="try-demo" class="secondary" type="button" hidden>Try a demo</button>
       </div>
+    </section>
+    <section class="workflow-preview" aria-labelledby="workflow-preview-title">
+      <h2 id="workflow-preview-title">How the agents work</h2>
+      <ol class="workflow-steps">
+        <li><h3>Plan</h3><p>Assign scouts</p></li>
+        <li><h3>Scout</h3><p>Find promising gifts</p></li>
+        <li><h3>Review</h3><p>Check retailer details</p></li>
+        <li><h3>Shortlist</h3><p>Show the best matches</p></li>
+      </ol>
     </section>
     <section id="demo-controls" class="demo-controls" aria-labelledby="demo-title" hidden>
       <div class="demo-intro">
@@ -724,15 +735,6 @@ dialog p:not(.card-category) { margin-top: 10px; line-height: 1.5; }
         <button id="wipe-session" class="text-link wipe-session" type="button" hidden>Wipe session</button>
       </aside>
       <section class="results" aria-label="Research and results">
-        <section class="workflow-preview" aria-labelledby="workflow-preview-title">
-          <h2 id="workflow-preview-title">How the agents work</h2>
-          <ol class="workflow-steps">
-            <li><h3>Plan</h3><p>Assign scouts</p></li>
-            <li><h3>Scout</h3><p>Find promising gifts</p></li>
-            <li><h3>Review</h3><p>Check retailer details</p></li>
-            <li><h3>Shortlist</h3><p>Show the best matches</p></li>
-          </ol>
-        </section>
         <section id="team-panel" class="team-panel" aria-labelledby="team-title" hidden>
           <div class="team-header">
             <div><h2 id="team-title" tabindex="-1">Multi-agent Collaboration</h2><p id="team-mode" aria-live="polite"></p></div>
@@ -793,6 +795,7 @@ dialog p:not(.card-category) { margin-top: 10px; line-height: 1.5; }
               </div>
             </div>
             <p class="link-advice" id="link-advice" hidden>Always use <strong>ⓘ Inspect link</strong> to check a destination before opening it.</p>
+            <p class="sample-alternatives" id="sample-alternatives" hidden></p>
             <div class="card-grid" id="cards"></div>
             <div id="empty" class="empty" hidden><h3 id="empty-title">No matching gifts</h3><p id="empty-message"></p></div>
             <section id="research-leads" class="research-leads" aria-labelledby="leads-summary" hidden>
@@ -1106,24 +1109,76 @@ const catalog = [
     reason: "Packs away between gatherings and comes out when people want a quick tournament.",
     caveat: "Measure the table before choosing a board size.",
   },
+  {
+    name: "Desktop ring toss", category: "Games", price: 21, hasCatalogPhoto: false,
+    tags: "party games desk break room activity tabletop", occasions: ["White Elephant", "Secret Santa"],
+    reason: "A compact game coworkers can set up and play in minutes.",
+    caveat: "Allow a little room to stand back from the table.",
+  },
+  {
+    name: "Folding trail seat pad", category: "Outdoors", price: 18, hasCatalogPhoto: false,
+    tags: "outdoors picnic picnics hiking camping foam travel", occasions: ["Birthday", "Just because"],
+    reason: "Makes a trail break or picnic more comfortable and slips into a daypack.",
+    caveat: "Check the folded size if it needs to fit in a small bag.",
+  },
+  {
+    name: "Pocket sketchbook and pencil", category: "Creative", price: 15, hasCatalogPhoto: false,
+    tags: "arts crafts painting paper watercolor drawing travel sketching", occasions: ["Thank you", "Birthday"],
+    reason: "Gives them a small place to capture ideas on walks or while traveling.",
+    caveat: "Check the paper weight for wet washes.",
+  },
+  {
+    name: "Watercolor postcard kit", category: "Creative", price: 24, hasCatalogPhoto: false,
+    tags: "arts crafts watercolor painting postcard paper drawing", occasions: ["Thank you", "Birthday"],
+    reason: "A small set of paints and postcard paper turns a painting session into mail for a friend.",
+    caveat: "Check whether a water brush is included.",
+  },
+  {
+    name: "Single-origin dark chocolate trio", category: "Food & drink", price: 27, hasCatalogPhoto: false,
+    tags: "dark chocolate tasting cacao sampler beans bars", occasions: ["Christmas"],
+    reason: "Three small bars and tasting notes make it easy to compare how cacao tastes by origin.",
+    caveat: "Check the ingredients and whether the chocolate needs insulated shipping.",
+  },
+  {
+    name: "Dark drinking chocolate kit", category: "Food & drink", price: 24, hasCatalogPhoto: false,
+    tags: "dark chocolate drinks tasting cacao cocoa sampler", occasions: ["Christmas", "Holiday"],
+    reason: "A cozy alternative to a box of truffles, with dark chocolate flakes for making hot chocolate.",
+    caveat: "Check the ingredients and the preparation instructions.",
+  },
+  {
+    name: "Coffee and tea sampler", category: "Food & drink", price: 22, hasCatalogPhoto: false,
+    tags: "coffee tea brewing tasting drinks sampler", occasions: ["Secret Santa", "Christmas"],
+    reason: "Small portions give the recipient a few warm drinks to try.",
+    caveat: "Check whether their coffee setup works with the grind.",
+  },
+  {
+    name: "Kitchen herb seed kit", category: "Home & garden", price: 16, hasCatalogPhoto: false,
+    tags: "gardening plants kitchen herbs cooking baking seedlings", occasions: ["Housewarming", "Christmas"],
+    reason: "Basil and chive seeds give a cook or gardener a small project for a sunny windowsill.",
+    caveat: "Check whether pots and potting mix are included.",
+  },
 ];
 
 const sampleImage = (name) => catalog.findIndex((gift) => gift.name === name && gift.hasCatalogPhoto !== false);
 const words = (text) => new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
 
-function runSample(brief) {
+function runSample(brief, shortlist) {
   const interests = words(brief.interests);
   const exclusions = brief.exclude.toLowerCase().split(/[,;\n]/).map((term) => term.trim()).filter(Boolean);
-  const ranked = catalog
+  const candidates = shortlist ? shortlist.map((name) => catalog.find((gift) => name === gift.name)) : catalog;
+  const ranked = candidates
     .filter((gift) => brief.budget === null || gift.price <= brief.budget)
-    .filter((gift) => !exclusions.some((term) => `${gift.name} ${gift.tags}`.toLowerCase().includes(term)))
-    .map((gift) => {
+    .filter((gift) => !exclusions.some((term) => `${gift.name} ${gift.tags} ${gift.category}`.toLowerCase().includes(term)))
+    .map((gift, index) => {
       const terms = words(`${gift.tags} ${gift.name} ${gift.category}`);
       const matches = [...interests].filter((term) => terms.has(term)).length;
-      return { gift, matches, score: matches * 2 + Number(gift.occasions.includes(brief.occasion)) };
+      const score = shortlist ? -index : matches * 2 + Number(gift.occasions.includes(brief.occasion));
+      return { gift, matches, score };
     })
-    .filter(({ matches }) => !interests.size || matches > 0)
-    .sort((a, b) => b.score - a.score)
+    .sort((a, b) => b.score - a.score);
+  const matches = shortlist || !interests.size ? ranked : ranked.filter((entry) => entry.matches > 0);
+  const showAlternatives = !matches.length && ranked.length > 0;
+  const gifts = (showAlternatives ? ranked : matches)
     .map(({ gift: { name, category, price, reason, caveat } }) => ({
       name, category, price, reason, caveat, merchant: null, url: null,
     }));
@@ -1131,7 +1186,8 @@ function runSample(brief) {
   const notes = ["Illustrative products and prices from the sample catalog."];
   if (brief.neededBy) notes.push("The sample catalog has no delivery estimates.");
   return {
-    version: 1, mode: "sample", brief, checkedOn: null, gifts: shortlistGifts(ranked, brief),
+    version: 1, mode: "sample", brief, checkedOn: null, gifts: shortlistGifts(gifts, brief),
+    ...(showAlternatives && { discovery: "No close interest matches. These sample ideas fit your budget and exclusions." }),
     notes,
   };
 }
@@ -1142,6 +1198,8 @@ const demoScenarios = [
     id: "white-elephant",
     title: "White Elephant under $25",
     brief: examples.whiteElephant,
+    shortlist: ["Mini desktop curling set", "Pocket escape-room puzzle tin", "Desktop ring toss"],
+    rejected: { "Tabletop skee-ball set": "$7 shipping puts the $24 set over budget." },
     turns: [
       {
         scouts: [
@@ -1161,9 +1219,9 @@ const demoScenarios = [
         ],
         findings: [
           { names: ["Mini desktop curling set"], note: "The $22 curling set includes a roll-up mat and requires no batteries." },
-          { names: ["Mini desktop curling set"], note: "A small flat table is enough to start a round." },
+          { names: ["Desktop ring toss"], note: "The $21 ring toss sets up on a desk and needs no batteries." },
         ],
-        review: "Shortlist the curling set and puzzle tin. Both can be played at the exchange. Check final delivery costs.",
+        review: "Shortlist the curling set, puzzle tin, and ring toss. All three can be played at the exchange. Check final delivery costs.",
       },
     ],
   },
@@ -1171,6 +1229,8 @@ const demoScenarios = [
     id: "coffee",
     title: "Coffee under $75",
     brief: examples.coffee,
+    shortlist: ["Pour-over coffee set", "Insulated travel mug", "Specialty coffee tasting flight"],
+    rejected: { "Burr grinder": "The $72 grinder reaches $84 with shipping." },
     turns: [
       {
         scouts: [
@@ -1200,6 +1260,8 @@ const demoScenarios = [
     id: "outdoors",
     title: "Outdoor gifts under $70",
     brief: examples.outdoors,
+    shortlist: ["Insulated picnic backpack", "Insulated travel mug", "Folding trail seat pad"],
+    rejected: { "Hard-sided cooler": "The cooler is bulky to carry and reaches $80 with shipping." },
     turns: [
       {
         scouts: [
@@ -1223,9 +1285,9 @@ const demoScenarios = [
         findings: [
           { names: ["Insulated picnic backpack"], note: "I found a $64 picnic backpack that leaves both hands free." },
           { names: ["Insulated picnic backpack"], note: "The same backpack has room for lunch and two drinks." },
-          { names: [], note: "The backpack solves the packing problem flagged in the first turn." },
+          { names: ["Folding trail seat pad"], note: "The backpack solves the packing problem. I also found an $18 folding seat pad for rest stops." },
         ],
-        review: "The scouts agreed on the backpack. Keep it and the travel mug as separate options under $70.",
+        review: "Shortlist the hands-free backpack, travel mug, and folding seat pad as separate options under $70.",
       },
     ],
   },
@@ -1233,6 +1295,11 @@ const demoScenarios = [
     id: "creative",
     title: "Creative gifts under $35",
     brief: examples.creative,
+    shortlist: ["Pocket watercolor set", "Watercolor postcard kit", "Pocket sketchbook and pencil"],
+    rejected: {
+      "Watercolor brush set": "They would need to buy paint separately.",
+      "Large acrylic starter kit": "Acrylics are a different medium from the recipient’s preferred watercolor.",
+    },
     turns: [
       {
         scouts: [
@@ -1251,10 +1318,10 @@ const demoScenarios = [
           { name: "Kit Contents Scout", persona: "Art kit completeness researcher", focus: "Check what the set includes and what they need to supply." },
         ],
         findings: [
-          { names: ["Pocket watercolor set"], note: "The $32 pocket watercolor set includes paints for a quick sketch." },
-          { names: ["Pocket watercolor set"], note: "Agreed. It’s compact and works with paper they already own." },
+          { names: ["Pocket watercolor set", "Pocket sketchbook and pencil"], note: "The $32 pocket set covers watercolor. The $15 sketchbook and pencil are ready for quick sketches on their own." },
+          { names: ["Watercolor postcard kit"], note: "The $24 postcard kit has both paints and paper. They can send the finished paintings to friends." },
         ],
-        review: "Shortlist the pocket watercolor set. It matches their interests and stays within $35.",
+        review: "Shortlist the pocket watercolor set for painting, the postcard kit for a project, and the sketchbook for quick drawings.",
       },
     ],
   },
@@ -1262,6 +1329,11 @@ const demoScenarios = [
     id: "chocolate",
     title: "Chocolate under $55",
     brief: examples.chocolate,
+    shortlist: ["Dark chocolate truffle tasting box", "Single-origin dark chocolate trio", "Dark drinking chocolate kit"],
+    rejected: {
+      "Six-bar tasting set": "The $80 list price exceeds the $55 budget.",
+      "Dark chocolate truffle assortment": "The $50 assortment was sold out in the recorded run.",
+    },
     turns: [
       {
         scouts: [
@@ -1280,17 +1352,20 @@ const demoScenarios = [
           { name: "Tasting Guide Scout", persona: "Guided tasting specialist", focus: "Check whether a lower-priced box still works as a tasting gift." },
         ],
         findings: [
-          { names: ["Dark chocolate truffle tasting box"], note: "I found the nine-piece dark chocolate box for $38. That leaves $17 for shipping." },
-          { names: ["Dark chocolate truffle tasting box"], note: "The nine-piece box includes a tasting guide, so it still fits the original brief." },
+          { names: ["Dark chocolate truffle tasting box", "Dark drinking chocolate kit"], note: "The $38 truffle box leaves $17 for shipping. The $24 drinking chocolate kit is an option for someone who likes cocoa." },
+          { names: ["Dark chocolate truffle tasting box", "Single-origin dark chocolate trio"], note: "The truffle box has a guide. The $27 single-origin trio also has notes for comparing three bars." },
         ],
-        review: "Shortlist the $38 tasting box. Confirm the final shipping fee and delivery date before buying.",
+        review: "Shortlist the $38 truffle tasting box, the $27 bar trio, and the $24 drinking chocolate kit. Confirm shipping and arrival dates before buying.",
       },
     ],
   },
 ];
 
 function createDemoRun(scenario) {
-  const report = runSample(scenario.brief);
+  const report = runSample(scenario.brief, scenario.shortlist);
+  report.leads = Object.entries(scenario.rejected).map(([name, review]) => ({
+    name, review, merchant: null, url: null, fromShopping: false,
+  }));
   const reviewer = {
     id: "review", name: "Gift Reviewer", persona: "Retail and budget specialist",
     focus: "Check the fit and total cost, then share feedback for the next turn.",
@@ -1326,7 +1401,7 @@ function createDemoRun(scenario) {
     }
     events.push(
       event("review-start", reviewer, turn, { candidates: [...candidates.values()] }),
-      post(reviewer, turn, review, turn === researchTurns ? "verified" : "decision"),
+      post(reviewer, turn, review, "decision"),
       event("review-complete", reviewer, turn),
       { kind: "turn-complete", turn, researchTurns },
     );
@@ -2235,7 +2310,10 @@ function render() {
     : (gifts.length === 1 ? "idea" : "ideas");
   select("summary").textContent = [`${gifts.length} ${resultType}`, details].filter(Boolean).join(" · ") + budget;
   const discoveryStatus = select("discovery-status");
-  discoveryStatus.hidden = !discovery;
+  const sampleAlternatives = select("sample-alternatives");
+  sampleAlternatives.hidden = mode !== "sample" || !discovery;
+  sampleAlternatives.textContent = sampleAlternatives.hidden ? "" : discovery;
+  discoveryStatus.hidden = !discovery || !sampleAlternatives.hidden;
   discoveryStatus.textContent = discovery ?? "";
   select("link-advice").hidden = ![...gifts, ...leads].some(({ url }) => productUrl(url));
   renderGiftCards();
@@ -2246,13 +2324,13 @@ function render() {
   select("empty").hidden = gifts.length > 0 || leads.length > 0;
   select("empty-title").textContent = mode === "live" ? "No verified gifts" : "No matching gifts";
   select("empty-message").textContent = mode === "sample"
-    ? "Try another interest or budget."
+    ? "Try a higher budget or fewer exclusions."
     : "See run notes or try a broader search.";
   sort.disabled = gifts.length < 2;
   const notesList = select("run-notes");
   notesList.replaceChildren(...notes.map((note) => element("li", "", note)));
   notesList.hidden = !notes.length || (mode === "sample" && notes.length === 1 && notes[0] === examplesNote);
-  select("run-details").hidden = !discovery && notesList.hidden;
+  select("run-details").hidden = discoveryStatus.hidden && notesList.hidden;
 }
 
 const examplesNote = report.notes[0];
@@ -2733,6 +2811,7 @@ runDemo.addEventListener("click", async () => {
     focusResultHeading("team-title");
     await playback;
     showReport(report);
+    if (document.activeElement === select("team-title")) focusResultHeading("results-title");
   } finally {
     setRunning(false);
     runDemo.textContent = "Start demo";
@@ -2923,6 +3002,11 @@ updateInterestSuggestions();
 render();
 openInitialReport();
 if (gridMount) {
+  const guide = select("skill-guide");
+  const guideUrl = new URL(guide.href);
+  if (location.hostname === "grid.outshift.io") guideUrl.searchParams.set("from", "grid");
+  else if (location.hostname === "grid.preview.outshift.io") guideUrl.searchParams.set("from", "grid-preview");
+  guide.href = guideUrl.href;
   form.autocomplete = "off";
   select("claude-chat").autocomplete = "off";
   try {

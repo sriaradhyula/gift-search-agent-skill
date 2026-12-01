@@ -9,6 +9,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { SignJWT } from "jose";
+import { createDemoRun, demoScenarios } from "../../docs/demos.js";
+import { validateReport } from "../../docs/report.js";
+import { examples, runSample } from "../../docs/sample.js";
 import { runGiftTeam } from "../../server/gift-team.js";
 import { retailerThumbnailUrl } from "../../server/retailer-evidence.js";
 
@@ -21,6 +24,38 @@ async function availablePort() {
 }
 
 const accountKey = (subject) => createHash("sha256").update(subject).digest("hex");
+
+test("Each recorded demo shortlists three scouted gifts and shows rejected leads", () => {
+  for (const scenario of demoScenarios) {
+    const { report, events } = createDemoRun(scenario);
+    const scouted = new Set(events.filter(({ kind }) => kind === "scout-handoff")
+      .flatMap(({ candidates }) => candidates.map(({ name }) => name)));
+    assert.equal(validateReport(report).gifts.length, 3, scenario.title);
+    assert.ok(report.leads.length > 0, scenario.title);
+    for (const gift of report.gifts) {
+      assert.ok(scouted.has(gift.name), gift.name);
+      assert.ok(gift.price <= scenario.brief.budget, gift.name);
+      assert.ok(report.leads.every(({ name }) => name !== gift.name), gift.name);
+    }
+    assert.ok(report.leads.every(({ name }) => scouted.has(name)), scenario.title);
+  }
+});
+
+test("Sample briefs cover the suggested interests at $25 and label broader alternatives", () => {
+  for (const interests of ["Coffee & tea", "Cooking & baking", "Outdoors", "Gardening", "Arts & crafts", "Puzzles & games"]) {
+    const report = runSample({ ...examples.secretSanta, interests });
+    assert.ok(report.gifts.length > 0, interests);
+    assert.equal(report.discovery, undefined, interests);
+  }
+  const narrowBrief = { ...examples.secretSanta, interests: "Astronomy", exclude: "food, coffee" };
+  const alternatives = validateReport(runSample(narrowBrief));
+  assert.match(alternatives.discovery, /No close interest matches/);
+  assert.ok(alternatives.gifts.length > 0);
+  assert.ok(alternatives.gifts.every(({ name, category, price }) => price <= 25 && !/food|coffee/i.test(`${name} ${category}`)));
+  const empty = runSample({ ...narrowBrief, budget: 5 });
+  assert.deepEqual(empty.gifts, []);
+  assert.equal(empty.discovery, undefined);
+});
 
 test("Retailer photos use the listing's HTTPS preview metadata", () => {
   const html = `<head>
@@ -146,8 +181,8 @@ test("Grid serves the deep-linked demo to authorized readers", { timeout: 10_000
     const dashboard = await request(`/apps/gift-search/${path}?demo=chocolate`, credential);
     assert.equal(dashboard.status, 200);
     const html = await dashboard.text();
-    assert.match(html, /How the agents work/);
-    assert.match(html, /<a href="https:\/\/sriaradhyula\.github\.io\/gift-search-agent-skill\/">Skill guide<\/a>/);
+    assert.match(html, /How the agents work[\s\S]*<h2 id="brief-title">Gift brief<\/h2>/);
+    assert.match(html, /id="skill-guide" href="https:\/\/sriaradhyula\.github\.io\/gift-search-agent-skill\/" target="_blank" rel="noopener">Skill guide/);
   }
   const architecture = await request("/apps/gift-search/architecture.html", credential);
   assert.equal(architecture.status, 200);

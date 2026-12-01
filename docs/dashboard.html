@@ -21,7 +21,7 @@
       </a>
       <nav class="site-nav" aria-label="Main navigation">
         <a href="./dashboard.html" aria-current="page">Agent run</a>
-        <a href="https://sriaradhyula.github.io/gift-search-agent-skill/">Skill guide</a>
+        <a id="skill-guide" href="https://sriaradhyula.github.io/gift-search-agent-skill/" target="_blank" rel="noopener">Skill guide</a>
       </nav>
       <div class="header-controls">
         <fieldset class="mode-picker">
@@ -49,6 +49,15 @@
         <p>Find creative White Elephant, Secret Santa, and family gifts. Collaborate with agents to explore ideas and refine your search.</p>
         <button id="try-demo" class="secondary" type="button" hidden>Try a demo</button>
       </div>
+    </section>
+    <section class="workflow-preview" aria-labelledby="workflow-preview-title">
+      <h2 id="workflow-preview-title">How the agents work</h2>
+      <ol class="workflow-steps">
+        <li><h3>Plan</h3><p>Assign scouts</p></li>
+        <li><h3>Scout</h3><p>Find promising gifts</p></li>
+        <li><h3>Review</h3><p>Check retailer details</p></li>
+        <li><h3>Shortlist</h3><p>Show the best matches</p></li>
+      </ol>
     </section>
     <section id="demo-controls" class="demo-controls" aria-labelledby="demo-title" hidden>
       <div class="demo-intro">
@@ -177,15 +186,6 @@
         <button id="wipe-session" class="text-link wipe-session" type="button" hidden>Wipe session</button>
       </aside>
       <section class="results" aria-label="Research and results">
-        <section class="workflow-preview" aria-labelledby="workflow-preview-title">
-          <h2 id="workflow-preview-title">How the agents work</h2>
-          <ol class="workflow-steps">
-            <li><h3>Plan</h3><p>Assign scouts</p></li>
-            <li><h3>Scout</h3><p>Find promising gifts</p></li>
-            <li><h3>Review</h3><p>Check retailer details</p></li>
-            <li><h3>Shortlist</h3><p>Show the best matches</p></li>
-          </ol>
-        </section>
         <section id="team-panel" class="team-panel" aria-labelledby="team-title" hidden>
           <div class="team-header">
             <div><h2 id="team-title" tabindex="-1">Multi-agent Collaboration</h2><p id="team-mode" aria-live="polite"></p></div>
@@ -246,6 +246,7 @@
               </div>
             </div>
             <p class="link-advice" id="link-advice" hidden>Always use <strong>ⓘ Inspect link</strong> to check a destination before opening it.</p>
+            <p class="sample-alternatives" id="sample-alternatives" hidden></p>
             <div class="card-grid" id="cards"></div>
             <div id="empty" class="empty" hidden><h3 id="empty-title">No matching gifts</h3><p id="empty-message"></p></div>
             <section id="research-leads" class="research-leads" aria-labelledby="leads-summary" hidden>
