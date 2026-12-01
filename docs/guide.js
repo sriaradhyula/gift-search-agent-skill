@@ -1,3 +1,17 @@
+const guideSource = new URLSearchParams(location.search).get("from");
+const gridDashboards = new Map([
+  ["grid", "https://grid.outshift.io/apps/gift-search"],
+  ["grid-preview", "https://grid.preview.outshift.io/apps/gift-search"],
+]);
+if (gridDashboards.has(guideSource)) {
+  document.querySelector("[data-gift-dashboard]").href = gridDashboards.get(guideSource);
+  for (const link of document.querySelectorAll("[data-guide-page]")) {
+    const guidePage = new URL(link.href);
+    guidePage.searchParams.set("from", guideSource);
+    link.href = guidePage.href;
+  }
+}
+
 const agents = document.querySelectorAll("[data-agent]");
 const install = document.getElementById("install-command");
 

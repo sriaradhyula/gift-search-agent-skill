@@ -22,16 +22,16 @@
   <a class="skip-link" href="#main">Skip to content</a>
   <header class="site-header">
     <div class="shell header-inner">
-      <a class="brand" href="./">
+      <a class="brand" href="./dashboard.html" data-gift-dashboard aria-label="Gift Search dashboard">
         <span class="brand-mark" aria-hidden="true">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11h16v9H4zM3 7h18v4H3zM12 7v13M12 7C7 7 6 5 7.5 3.7 9 2.4 11 4 12 7Zm0 0c5 0 6-2 4.5-3.3C15 2.4 13 4 12 7Z"/></svg>
         </span>
         Gift Search
       </a>
       <nav class="site-nav" aria-label="Main navigation">
-        <a href="./" aria-current="page">Install</a>
-        <a href="./guide.html">Setup</a>
-        <a href="./architecture.html">Architecture</a>
+        <a href="./" aria-current="page" data-guide-page>Install</a>
+        <a href="./guide.html" data-guide-page>Setup</a>
+        <a href="./architecture.html" data-guide-page>Architecture</a>
       </nav>
       <div class="header-controls">
         <a class="repo-link" href="https://github.com/sriaradhyula/gift-search-agent-skill">GitHub <span aria-hidden="true">↗</span></a>
@@ -63,7 +63,7 @@
         <pre><code id="install-command" aria-live="polite">npx skills add sriaradhyula/gift-search-agent-skill --skill gift-search -a claude-code</code></pre>
         <button type="button" data-copy="install-command" aria-label="Copy install command">Copy</button>
       </div>
-      <p>Run this in your project, then start a new agent session and ask for a gift. <a href="./guide.html#install">Installation help</a></p>
+      <p>Run this in your project, then start a new agent session and ask for a gift. <a href="./guide.html#install" data-guide-page>Installation help</a></p>
     </section>
 
     <a class="docs-demo-link" href="./dashboard.html?demo=white-elephant">Try the $25 White Elephant demo <span aria-hidden="true">↗</span></a>

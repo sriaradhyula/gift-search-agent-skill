@@ -180,13 +180,14 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 
 .results { display: grid; grid-template-columns: minmax(0, 1fr); gap: 15px; align-items: start; min-width: 0; }
 .results-main { min-width: 0; }
-.workflow-preview { padding: 19px; border: 1px solid var(--warm-line); border-radius: var(--radius); background: var(--warm-paper); }
-.results:has(> .team-panel:not([hidden]), #results-display:not([hidden])) > .workflow-preview { display: none; }
+.workflow-preview { margin-bottom: 16px; padding: 12px 16px; border: 1px solid var(--warm-line); border-radius: var(--radius); background: var(--warm-paper); }
+.dashboard:has(.team-panel:not([hidden]), #results-display:not([hidden])) > .workflow-preview { display: none; }
 .workflow-preview h2 { font-size: 1.12rem; color: var(--green); }
-.workflow-steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin: 13px 0 0; padding: 0; list-style: none; }
-.workflow-steps li { min-width: 0; padding: 10px 12px; border-radius: 8px; background: var(--wash); }
+.workflow-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 9px 0 0; padding: 0; list-style: none; }
+.workflow-steps li { min-width: 0; padding: 8px 10px; border-radius: 8px; background: var(--wash); }
 .workflow-steps h3 { color: var(--green); font-size: .88rem; }
 .workflow-steps p { margin-top: 3px; color: var(--muted); font-size: .78rem; line-height: 1.4; }
+.sample-alternatives { margin-bottom: 12px; padding: 10px 12px; border-radius: 8px; background: var(--wash); color: var(--green); font-size: .83rem; }
 .team-panel {
   color: #fff9ed; background: radial-gradient(ellipse at top right, #234e3b, transparent 70%), #102e24;
   border: 1px solid #264c38; border-top: 3px solid #dca958; border-radius: var(--radius);
@@ -495,6 +496,7 @@ dialog p:not(.card-category) { margin-top: 10px; line-height: 1.5; }
 }
 
 @media (max-width: 570px) {
+  .workflow-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .header-inner { flex-wrap: wrap; gap: 4px 8px; padding-top: 8px; }
   .site-nav { order: 1; width: 100%; min-height: 34px; }
   .header-controls { gap: 8px; }

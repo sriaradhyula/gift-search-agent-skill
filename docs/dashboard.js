@@ -223,7 +223,10 @@ function render() {
     : (gifts.length === 1 ? "idea" : "ideas");
   select("summary").textContent = [`${gifts.length} ${resultType}`, details].filter(Boolean).join(" · ") + budget;
   const discoveryStatus = select("discovery-status");
-  discoveryStatus.hidden = !discovery;
+  const sampleAlternatives = select("sample-alternatives");
+  sampleAlternatives.hidden = mode !== "sample" || !discovery;
+  sampleAlternatives.textContent = sampleAlternatives.hidden ? "" : discovery;
+  discoveryStatus.hidden = !discovery || !sampleAlternatives.hidden;
   discoveryStatus.textContent = discovery ?? "";
   select("link-advice").hidden = ![...gifts, ...leads].some(({ url }) => productUrl(url));
   renderGiftCards();
@@ -234,13 +237,13 @@ function render() {
   select("empty").hidden = gifts.length > 0 || leads.length > 0;
   select("empty-title").textContent = mode === "live" ? "No verified gifts" : "No matching gifts";
   select("empty-message").textContent = mode === "sample"
-    ? "Try another interest or budget."
+    ? "Try a higher budget or fewer exclusions."
     : "See run notes or try a broader search.";
   sort.disabled = gifts.length < 2;
   const notesList = select("run-notes");
   notesList.replaceChildren(...notes.map((note) => element("li", "", note)));
   notesList.hidden = !notes.length || (mode === "sample" && notes.length === 1 && notes[0] === examplesNote);
-  select("run-details").hidden = !discovery && notesList.hidden;
+  select("run-details").hidden = discoveryStatus.hidden && notesList.hidden;
 }
 
 const examplesNote = report.notes[0];
@@ -721,6 +724,7 @@ runDemo.addEventListener("click", async () => {
     focusResultHeading("team-title");
     await playback;
     showReport(report);
+    if (document.activeElement === select("team-title")) focusResultHeading("results-title");
   } finally {
     setRunning(false);
     runDemo.textContent = "Start demo";
@@ -911,6 +915,11 @@ updateInterestSuggestions();
 render();
 openInitialReport();
 if (gridMount) {
+  const guide = select("skill-guide");
+  const guideUrl = new URL(guide.href);
+  if (location.hostname === "grid.outshift.io") guideUrl.searchParams.set("from", "grid");
+  else if (location.hostname === "grid.preview.outshift.io") guideUrl.searchParams.set("from", "grid-preview");
+  guide.href = guideUrl.href;
   form.autocomplete = "off";
   select("claude-chat").autocomplete = "off";
   try {
