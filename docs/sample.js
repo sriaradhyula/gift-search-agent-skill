@@ -152,13 +152,69 @@ const catalog = [
     reason: "Basil and chive seeds give a cook or gardener a small project for a sunny windowsill.",
     caveat: "Check whether pots and potting mix are included.",
   },
+  {
+    name: "Pocket trivia deck", category: "Games", price: 13, hasCatalogPhoto: false,
+    tags: "party games puzzles trivia desk group activity", occasions: ["White Elephant", "Secret Santa"],
+    reason: "A round fits between gift swaps and the cards are easy to bring to another gathering.",
+    caveat: "Choose a general-interest deck for a group with mixed interests.",
+  },
+  {
+    name: "Coffee scale with timer", category: "Coffee", price: 26, hasCatalogPhoto: false,
+    tags: "coffee brewing mornings kitchen scale barista pour over", occasions: ["Christmas", "Birthday"],
+    reason: "Lets a home brewer weigh the grounds and time the pour on one compact scale.",
+    caveat: "Check whether batteries or a charging cable are included.",
+  },
+  {
+    name: "Cold-brew pitcher", category: "Coffee", price: 32, hasCatalogPhoto: false,
+    tags: "coffee cold brew drinks brewing kitchen fridge", occasions: ["Christmas", "Housewarming"],
+    reason: "A reusable filter makes it easy to steep a batch overnight for the next few mornings.",
+    caveat: "Compare the pitcher height with the recipient’s fridge shelves.",
+  },
+  {
+    name: "Packable picnic blanket", category: "Outdoors", price: 35, hasCatalogPhoto: false,
+    tags: "outdoors picnic picnics hiking park camping compact blanket", occasions: ["Birthday", "Just because"],
+    reason: "Packs into a small pouch and gives a picnic lunch a clean place to land.",
+    caveat: "Check the open size if it needs to seat more than two.",
+  },
+  {
+    name: "Reusable trail snack pouch", category: "Outdoors", price: 16, hasCatalogPhoto: false,
+    tags: "outdoors hiking picnic travel snacks packing camp food", occasions: ["Just because", "Thank you"],
+    reason: "Clips to a daypack so they can reach an afternoon snack without unpacking lunch.",
+    caveat: "Check how the lining should be washed.",
+  },
+  {
+    name: "Nature sketch prompt cards", category: "Creative", price: 12, hasCatalogPhoto: false,
+    tags: "arts crafts nature sketching painting watercolor drawing outdoors", occasions: ["Thank you", "Just because"],
+    reason: "Short drawing prompts offer a new idea for a sketchbook session or a walk outdoors.",
+    caveat: "The cards work with drawing supplies they already own.",
+  },
+  {
+    name: "Watercolor pencil set", category: "Creative", price: 21, hasCatalogPhoto: false,
+    tags: "arts crafts painting watercolor pencil drawing sketching", occasions: ["Thank you", "Birthday"],
+    reason: "They can sketch dry or add water to turn the colors into a wash.",
+    caveat: "Use heavier paper if they plan to add water.",
+  },
+  {
+    name: "Dark chocolate bark sampler", category: "Food & drink", price: 21, hasCatalogPhoto: false,
+    tags: "dark chocolate cocoa bark cacao tasting snacks", occasions: ["Christmas", "Holiday"],
+    reason: "A few varieties let the recipient compare crunchy, salty, and fruit-topped bark.",
+    caveat: "Check the sampler for nuts and other allergens.",
+  },
+  {
+    name: "Dark chocolate orange peels", category: "Food & drink", price: 19, hasCatalogPhoto: false,
+    tags: "dark chocolate citrus orange fruit cocoa tasting cacao", occasions: ["Christmas", "Holiday"],
+    reason: "Candied orange adds a bright citrus flavor to the dark chocolate.",
+    caveat: "Check whether the recipient likes candied citrus before choosing it.",
+  },
 ];
 
 export const sampleImage = (name) => catalog.findIndex((gift) => gift.name === name && gift.hasCatalogPhoto !== false);
 const words = (text) => new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
+const interestStopWords = ["and", "or", "with", "for", "the", "a", "an"];
 
 export function runSample(brief, shortlist) {
   const interests = words(brief.interests);
+  for (const word of interestStopWords) interests.delete(word);
   const exclusions = brief.exclude.toLowerCase().split(/[,;\n]/).map((term) => term.trim()).filter(Boolean);
   const candidates = shortlist ? shortlist.map((name) => catalog.find((gift) => name === gift.name)) : catalog;
   const ranked = candidates

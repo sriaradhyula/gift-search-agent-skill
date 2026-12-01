@@ -5,19 +5,19 @@ export const demoScenarios = [
     id: "white-elephant",
     title: "White Elephant under $25",
     brief: examples.whiteElephant,
-    shortlist: ["Mini desktop curling set", "Pocket escape-room puzzle tin", "Desktop ring toss"],
+    shortlist: ["Mini desktop curling set", "Pocket escape-room puzzle tin", "Desktop ring toss", "Pocket trivia deck", "Chili crisp tasting trio"],
     rejected: { "Tabletop skee-ball set": "$7 shipping puts the $24 set over budget." },
     turns: [
       {
         scouts: [
           { name: "Party Game Scout", persona: "Quick group game researcher", focus: "Find a gift people can open and play at the exchange." },
-          { name: "Puzzle Scout", persona: "Pocket puzzle specialist", focus: "Find a small gift that suits an unknown recipient." },
+          { name: "Small Gift Scout", persona: "Gift exchange specialist", focus: "Find small gifts that suit someone whose interests we don’t know." },
         ],
         findings: [
-          { names: ["Tabletop skee-ball set"], note: "The skee-ball set lists at $24, but shipping is $7." },
-          { names: ["Pocket escape-room puzzle tin"], note: "The $18 tin has a few clues people can solve together." },
+          { names: ["Tabletop skee-ball set", "Pocket trivia deck"], note: "The skee-ball set is $31 with shipping. A $13 trivia deck also gets the group playing." },
+          { names: ["Pocket escape-room puzzle tin", "Chili crisp tasting trio"], note: "The $18 puzzle tin is a group activity. The $19 chili crisp trio gives people a food option." },
         ],
-        review: "Keep the puzzle tin. Find a playable desk game that leaves room for shipping.",
+        review: "Keep the puzzle tin, trivia deck, and tasting trio. Drop skee-ball and look for desk games with room for shipping.",
       },
       {
         scouts: [
@@ -28,7 +28,7 @@ export const demoScenarios = [
           { names: ["Mini desktop curling set"], note: "The $22 curling set includes a roll-up mat and requires no batteries." },
           { names: ["Desktop ring toss"], note: "The $21 ring toss sets up on a desk and needs no batteries." },
         ],
-        review: "Shortlist the curling set, puzzle tin, and ring toss. All three can be played at the exchange. Check final delivery costs.",
+        review: "Keep the four games for a group that wants to play at the exchange, plus the chili crisp trio for a food gift. Check delivery costs.",
       },
     ],
   },
@@ -36,7 +36,7 @@ export const demoScenarios = [
     id: "coffee",
     title: "Coffee under $75",
     brief: examples.coffee,
-    shortlist: ["Pour-over coffee set", "Insulated travel mug", "Specialty coffee tasting flight"],
+    shortlist: ["Pour-over coffee set", "Insulated travel mug", "Specialty coffee tasting flight", "Coffee scale with timer", "Cold-brew pitcher"],
     rejected: { "Burr grinder": "The $72 grinder reaches $84 with shipping." },
     turns: [
       {
@@ -56,10 +56,10 @@ export const demoScenarios = [
           { name: "Pairing Scout", persona: "Gift assortment specialist", focus: "Check whether a new pick fills a gap in the shortlist." },
         ],
         findings: [
-          { names: ["Insulated travel mug"], note: "Following the reviewer’s budget feedback, I’m replacing the grinder with a $34 travel mug." },
-          { names: [], note: "The tasting flight already covers a consumable gift. I’ll leave it on the shortlist." },
+          { names: ["Insulated travel mug", "Coffee scale with timer"], note: "A $34 travel mug and $26 coffee scale both cost less than the grinder." },
+          { names: ["Cold-brew pitcher"], note: "The flight covers tasting. A $32 pitcher adds an option for brewing a batch overnight." },
         ],
-        review: "The travel mug fits the budget too. Keep the set, mug, and tasting flight as three individual gift options.",
+        review: "Keep the pour-over set, mug, tasting flight, scale, and cold-brew pitcher. Each works as an individual gift.",
       },
     ],
   },
@@ -67,7 +67,7 @@ export const demoScenarios = [
     id: "outdoors",
     title: "Outdoor gifts under $70",
     brief: examples.outdoors,
-    shortlist: ["Insulated picnic backpack", "Insulated travel mug", "Folding trail seat pad"],
+    shortlist: ["Insulated picnic backpack", "Insulated travel mug", "Packable picnic blanket", "Folding trail seat pad", "Reusable trail snack pouch"],
     rejected: { "Hard-sided cooler": "The cooler is bulky to carry and reaches $80 with shipping." },
     turns: [
       {
@@ -91,10 +91,10 @@ export const demoScenarios = [
         ],
         findings: [
           { names: ["Insulated picnic backpack"], note: "I found a $64 picnic backpack that leaves both hands free." },
-          { names: ["Insulated picnic backpack"], note: "The same backpack has room for lunch and two drinks." },
-          { names: ["Folding trail seat pad"], note: "The backpack solves the packing problem. I also found an $18 folding seat pad for rest stops." },
+          { names: ["Insulated picnic backpack", "Reusable trail snack pouch"], note: "The backpack fits lunch and two drinks. The $16 snack pouch clips to a daypack." },
+          { names: ["Folding trail seat pad", "Packable picnic blanket"], note: "An $18 folding seat pad works for solo stops. A $35 picnic blanket gives two people room." },
         ],
-        review: "Shortlist the hands-free backpack, travel mug, and folding seat pad as separate options under $70.",
+        review: "The backpack is the closest fit for carrying lunch. Keep the mug, blanket, seat pad, and pouch as four smaller options.",
       },
     ],
   },
@@ -102,7 +102,7 @@ export const demoScenarios = [
     id: "creative",
     title: "Creative gifts under $35",
     brief: examples.creative,
-    shortlist: ["Pocket watercolor set", "Watercolor postcard kit", "Pocket sketchbook and pencil"],
+    shortlist: ["Pocket watercolor set", "Watercolor postcard kit", "Pocket sketchbook and pencil", "Watercolor pencil set", "Nature sketch prompt cards"],
     rejected: {
       "Watercolor brush set": "They would need to buy paint separately.",
       "Large acrylic starter kit": "Acrylics are a different medium from the recipient’s preferred watercolor.",
@@ -125,10 +125,10 @@ export const demoScenarios = [
           { name: "Kit Contents Scout", persona: "Art kit completeness researcher", focus: "Check what the set includes and what they need to supply." },
         ],
         findings: [
-          { names: ["Pocket watercolor set", "Pocket sketchbook and pencil"], note: "The $32 pocket set covers watercolor. The $15 sketchbook and pencil are ready for quick sketches on their own." },
-          { names: ["Watercolor postcard kit"], note: "The $24 postcard kit has both paints and paper. They can send the finished paintings to friends." },
+          { names: ["Pocket watercolor set", "Pocket sketchbook and pencil", "Watercolor pencil set"], note: "The pocket paints are $32, the sketchbook and pencil $15, and the watercolor pencils $21. All travel easily." },
+          { names: ["Watercolor postcard kit", "Nature sketch prompt cards"], note: "The $24 postcards include paint and paper. The $12 nature prompts give them ideas for using the supplies they own." },
         ],
-        review: "Shortlist the pocket watercolor set for painting, the postcard kit for a project, and the sketchbook for quick drawings.",
+        review: "Lead with the pocket watercolor set. Keep the postcard kit, sketchbook, watercolor pencils, and nature prompts for different ways to make something.",
       },
     ],
   },
@@ -136,7 +136,7 @@ export const demoScenarios = [
     id: "chocolate",
     title: "Chocolate under $55",
     brief: examples.chocolate,
-    shortlist: ["Dark chocolate truffle tasting box", "Single-origin dark chocolate trio", "Dark drinking chocolate kit"],
+    shortlist: ["Dark chocolate truffle tasting box", "Single-origin dark chocolate trio", "Dark drinking chocolate kit", "Dark chocolate bark sampler", "Dark chocolate orange peels"],
     rejected: {
       "Six-bar tasting set": "The $80 list price exceeds the $55 budget.",
       "Dark chocolate truffle assortment": "The $50 assortment was sold out in the recorded run.",
@@ -159,10 +159,10 @@ export const demoScenarios = [
           { name: "Tasting Guide Scout", persona: "Guided tasting specialist", focus: "Check whether a lower-priced box still works as a tasting gift." },
         ],
         findings: [
-          { names: ["Dark chocolate truffle tasting box", "Dark drinking chocolate kit"], note: "The $38 truffle box leaves $17 for shipping. The $24 drinking chocolate kit is an option for someone who likes cocoa." },
-          { names: ["Dark chocolate truffle tasting box", "Single-origin dark chocolate trio"], note: "The truffle box has a guide. The $27 single-origin trio also has notes for comparing three bars." },
+          { names: ["Dark chocolate truffle tasting box", "Dark drinking chocolate kit", "Dark chocolate bark sampler"], note: "The $38 truffle box leaves $17 for shipping. The $24 drinking kit and $21 bark sampler cost less." },
+          { names: ["Dark chocolate truffle tasting box", "Single-origin dark chocolate trio", "Dark chocolate orange peels"], note: "The $27 single-origin trio has tasting notes. The $19 candied orange peels offer a citrus pairing." },
         ],
-        review: "Shortlist the $38 truffle tasting box, the $27 bar trio, and the $24 drinking chocolate kit. Confirm shipping and arrival dates before buying.",
+        review: "Lead with the $38 truffle box. Keep the bar trio, drinking chocolate, bark, and orange peels as lower-cost options. Confirm shipping and arrival dates before buying.",
       },
     ],
   },

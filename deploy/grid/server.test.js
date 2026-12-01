@@ -25,12 +25,12 @@ async function availablePort() {
 
 const accountKey = (subject) => createHash("sha256").update(subject).digest("hex");
 
-test("Each recorded demo shortlists three scouted gifts and shows rejected leads", () => {
+test("Each recorded demo shortlists five scouted gifts and shows rejected leads", () => {
   for (const scenario of demoScenarios) {
     const { report, events } = createDemoRun(scenario);
     const scouted = new Set(events.filter(({ kind }) => kind === "scout-handoff")
       .flatMap(({ candidates }) => candidates.map(({ name }) => name)));
-    assert.equal(validateReport(report).gifts.length, 3, scenario.title);
+    assert.equal(validateReport(report).gifts.length, 5, scenario.title);
     assert.ok(report.leads.length > 0, scenario.title);
     for (const gift of report.gifts) {
       assert.ok(scouted.has(gift.name), gift.name);
@@ -47,7 +47,7 @@ test("Sample briefs cover the suggested interests at $25 and label broader alter
     assert.ok(report.gifts.length > 0, interests);
     assert.equal(report.discovery, undefined, interests);
   }
-  const narrowBrief = { ...examples.secretSanta, interests: "Astronomy", exclude: "food, coffee" };
+  const narrowBrief = { ...examples.secretSanta, interests: "Astronomy and rocketry", exclude: "food, coffee" };
   const alternatives = validateReport(runSample(narrowBrief));
   assert.match(alternatives.discovery, /No close interest matches/);
   assert.ok(alternatives.gifts.length > 0);
