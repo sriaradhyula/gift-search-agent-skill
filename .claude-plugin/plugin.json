@@ -1,0 +1,6 @@
+{
+  "name": "gift-search",
+  "description": "Find gifts with parallel scouts, retailer verification, and a browser dashboard.",
+  "author": { "name": "Sri Aradhyula" },
+  "license": "Apache-2.0"
+}
