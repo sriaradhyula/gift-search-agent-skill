@@ -46,24 +46,15 @@
     <section class="intro" aria-labelledby="page-title">
       <div>
         <h1 id="page-title">Find <em>the gift.</em></h1>
-        <p>Find creative White Elephant, Secret Santa, and family gifts. Collaborate with agents to explore ideas and refine your search.</p>
-        <button id="try-demo" class="secondary" type="button" hidden>Try a demo</button>
+        <p>Creative gifts for White Elephant, Secret Santa, and family.</p>
       </div>
-    </section>
-    <section class="workflow-preview" aria-labelledby="workflow-preview-title">
-      <h2 id="workflow-preview-title">How the agents work</h2>
-      <ol class="workflow-steps">
-        <li><h3>Plan</h3><p>Assign scouts</p></li>
-        <li><h3>Scout</h3><p>Find promising gifts</p></li>
-        <li><h3>Review</h3><p>Check retailer details</p></li>
-        <li><h3>Shortlist</h3><p>Show the best matches</p></li>
-      </ol>
+      <button id="try-demo" class="secondary" type="button" hidden>Try a demo</button>
     </section>
     <section id="demo-controls" class="demo-controls" aria-labelledby="demo-title" hidden>
       <div class="demo-intro">
         <div>
           <h2 id="demo-title">Start here</h2>
-          <p>Use the gift brief for a quick sample shortlist. Start a recorded scenario to watch the agents plan, scout, review, and share their picks.</p>
+          <p>Start a recorded scenario to watch the handoffs, or use the gift brief for a quick sample shortlist.</p>
         </div>
         <a href="https://outshift.cisco.com/blog/ai-ml/ai-holiday-shopper-multi-agent-gift-finder" target="_blank" rel="noopener noreferrer">Read the blog <span aria-hidden="true">↗</span></a>
       </div>
@@ -79,6 +70,93 @@
       <span id="demo-link-status" class="sr-only" role="status"></span>
     </section>
     <div class="workspace">
+      <section class="workflow-preview" aria-labelledby="workflow-preview-title">
+        <h2 id="workflow-preview-title">How the agents work</h2>
+        <ol class="workflow-steps" role="list">
+          <li><h3>Plan</h3><p>Give each scout a different angle.</p></li>
+          <li><h3>Scout</h3><p>Explore and share gift ideas.</p></li>
+          <li><h3>Review</h3><p>Check retailer details.</p></li>
+          <li><h3>Shortlist</h3><p>Show the best matches.</p></li>
+        </ol>
+      </section>
+      <section class="results" aria-label="Research and results">
+        <section id="team-panel" class="team-panel" aria-labelledby="team-title" hidden>
+          <div class="team-header">
+            <div><h2 id="team-title" tabindex="-1">Multi-agent Collaboration</h2><p id="team-mode" aria-live="polite"></p></div>
+            <div class="team-actions">
+              <button id="replay-run" class="secondary" type="button" aria-label="Replay last run" hidden>Replay</button>
+              <button id="stop-run" class="secondary" type="button" aria-label="Stop research" hidden>Stop</button>
+              <button id="team-toggle" class="secondary team-toggle" type="button" aria-controls="team-details" aria-expanded="false">Show details</button>
+            </div>
+          </div>
+          <div id="team-details" hidden>
+            <p id="team-turn" class="team-turn" role="status" hidden></p>
+            <div class="team-graph" id="team-graph" aria-label="Team planner, parallel research agents, retailer review, and shortlist">
+              <div class="team-node team-single" data-node="planner"><span class="team-character" aria-hidden="true">🎅</span><strong>Team planner</strong><span class="team-node-status">Waiting for brief</span></div>
+              <svg id="team-branches-out" class="team-wire" viewBox="0 0 600 34" preserveAspectRatio="none" aria-hidden="true" hidden></svg>
+              <div id="team-scouts" class="team-parallel" hidden></div>
+              <svg id="team-branches-in" class="team-wire" viewBox="0 0 600 34" preserveAspectRatio="none" aria-hidden="true" hidden></svg>
+              <div class="team-node team-single" data-node="review" hidden><span class="team-character" aria-hidden="true">🧝‍♀️</span><strong>Retailer reviewer</strong><small></small><span class="team-node-status">Waiting for scouts</span></div>
+              <svg class="team-wire" viewBox="0 0 600 26" preserveAspectRatio="none" aria-hidden="true">
+                <path data-wire="shortlist" d="M300 0 V26"/>
+              </svg>
+              <div class="team-node team-single" data-node="shortlist"><span class="team-character" aria-hidden="true">🎁</span><strong>Shortlist</strong><span class="team-node-status">Waiting for review</span></div>
+            </div>
+            <details id="claude-console" class="claude-console" open hidden>
+              <summary id="team-console-title">Claude console</summary>
+              <pre id="claude-console-lines" aria-labelledby="team-console-title"></pre>
+            </details>
+          </div>
+        </section>
+        <aside id="research-board" class="research-board" aria-labelledby="board-title" hidden>
+          <header class="board-heading">
+            <h2 id="board-title">Research memory</h2>
+            <span id="memory-status" class="memory-status"></span>
+          </header>
+          <div class="memory-controls">
+            <label><input id="memory-all" type="checkbox" aria-controls="team-log"> All activity</label>
+            <button id="download-memory" class="text-link" type="button" disabled>Download memory.md</button>
+          </div>
+          <div id="memory-feed" class="memory-feed" role="region" aria-label="Agent notes" tabindex="0">
+            <p id="memory-empty" class="memory-empty">Highlights appear here as agents post them.</p>
+            <ol id="team-log" class="team-log" aria-live="polite" aria-relevant="additions"></ol>
+          </div>
+        </aside>
+        <div class="results-main">
+          <p id="message" class="message" role="alert" hidden></p>
+          <div id="results-display" hidden>
+            <div class="results-heading">
+              <div>
+                <h2 id="results-title" tabindex="-1">Gift shortlist</h2>
+                <p id="summary" aria-live="polite"></p>
+                <p id="mode-description"></p>
+              </div>
+              <div class="results-actions">
+                <label class="sort-control">
+                  <span class="sr-only">Sort results</span>
+                  <select id="sort"><option value="recommended">Recommended</option><option value="price-low">Price low to high</option><option value="price-high">Price high to low</option></select>
+                </label>
+                <button id="share-results" class="secondary" type="button">Share results</button>
+              </div>
+            </div>
+            <p class="link-advice" id="link-advice" hidden>Always use <strong>ⓘ Inspect link</strong> to check a destination before opening it.</p>
+            <p class="sample-alternatives" id="sample-alternatives" hidden></p>
+            <div class="card-grid" id="cards"></div>
+            <div id="empty" class="empty" hidden><h3 id="empty-title">No matching gifts</h3><p id="empty-message"></p></div>
+            <section id="research-leads" class="research-leads" aria-labelledby="leads-summary" hidden>
+              <h3 id="leads-summary"></h3>
+              <p>Leads that didn’t qualify.</p>
+              <div class="card-grid" id="lead-cards"></div>
+            </section>
+            <details id="run-details" class="run-details" hidden>
+              <summary>Run notes</summary>
+              <p id="discovery-status" hidden></p>
+              <ul class="run-notes" id="run-notes" hidden></ul>
+            </details>
+            <div class="results-footer"><button class="text-link" id="download" type="button">Download results <span aria-hidden="true">↓</span></button></div>
+          </div>
+        </div>
+      </section>
       <aside class="brief-panel" aria-labelledby="brief-title">
         <div class="brief-heading">
           <h2 id="brief-title">Gift brief</h2>
@@ -185,84 +263,6 @@
         </details>
         <button id="wipe-session" class="text-link wipe-session" type="button" hidden>Wipe session</button>
       </aside>
-      <section class="results" aria-label="Research and results">
-        <section id="team-panel" class="team-panel" aria-labelledby="team-title" hidden>
-          <div class="team-header">
-            <div><h2 id="team-title" tabindex="-1">Multi-agent Collaboration</h2><p id="team-mode" aria-live="polite"></p></div>
-            <div class="team-actions">
-              <button id="replay-run" class="secondary" type="button" aria-label="Replay last run" hidden>Replay</button>
-              <button id="stop-run" class="secondary" type="button" aria-label="Stop research" hidden>Stop</button>
-              <button id="team-toggle" class="secondary team-toggle" type="button" aria-controls="team-details" aria-expanded="false">Show details</button>
-            </div>
-          </div>
-          <div id="team-details" hidden>
-            <p id="team-turn" class="team-turn" role="status" hidden></p>
-            <div class="team-graph" id="team-graph" aria-label="Team planner, parallel research agents, retailer review, and shortlist">
-              <div class="team-node team-single" data-node="planner"><span class="team-character" aria-hidden="true">🎅</span><strong>Team planner</strong><span class="team-node-status">Waiting for brief</span></div>
-              <svg id="team-branches-out" class="team-wire" viewBox="0 0 600 34" preserveAspectRatio="none" aria-hidden="true" hidden></svg>
-              <div id="team-scouts" class="team-parallel" hidden></div>
-              <svg id="team-branches-in" class="team-wire" viewBox="0 0 600 34" preserveAspectRatio="none" aria-hidden="true" hidden></svg>
-              <div class="team-node team-single" data-node="review" hidden><span class="team-character" aria-hidden="true">🧝‍♀️</span><strong>Retailer reviewer</strong><small></small><span class="team-node-status">Waiting for scouts</span></div>
-              <svg class="team-wire" viewBox="0 0 600 26" preserveAspectRatio="none" aria-hidden="true">
-                <path data-wire="shortlist" d="M300 0 V26"/>
-              </svg>
-              <div class="team-node team-single" data-node="shortlist"><span class="team-character" aria-hidden="true">🎁</span><strong>Shortlist</strong><span class="team-node-status">Waiting for review</span></div>
-            </div>
-            <details id="claude-console" class="claude-console" open hidden>
-              <summary id="team-console-title">Claude console</summary>
-              <pre id="claude-console-lines" aria-labelledby="team-console-title"></pre>
-            </details>
-          </div>
-        </section>
-        <aside id="research-board" class="research-board" aria-labelledby="board-title" hidden>
-          <header class="board-heading">
-            <h2 id="board-title">Research memory</h2>
-            <span id="memory-status" class="memory-status"></span>
-          </header>
-          <div class="memory-controls">
-            <label><input id="memory-all" type="checkbox" aria-controls="team-log"> All activity</label>
-            <button id="download-memory" class="text-link" type="button" disabled>Download memory.md</button>
-          </div>
-          <div id="memory-feed" class="memory-feed" role="region" aria-label="Agent notes" tabindex="0">
-            <p id="memory-empty" class="memory-empty">Highlights appear here as agents post them.</p>
-            <ol id="team-log" class="team-log" aria-live="polite" aria-relevant="additions"></ol>
-          </div>
-        </aside>
-        <div class="results-main">
-          <p id="message" class="message" role="alert" hidden></p>
-          <div id="results-display" hidden>
-            <div class="results-heading">
-              <div>
-                <h2 id="results-title" tabindex="-1">Gift shortlist</h2>
-                <p id="summary" aria-live="polite"></p>
-                <p id="mode-description"></p>
-              </div>
-              <div class="results-actions">
-                <label class="sort-control">
-                  <span class="sr-only">Sort results</span>
-                  <select id="sort"><option value="recommended">Recommended</option><option value="price-low">Price low to high</option><option value="price-high">Price high to low</option></select>
-                </label>
-                <button id="share-results" class="secondary" type="button">Share results</button>
-              </div>
-            </div>
-            <p class="link-advice" id="link-advice" hidden>Always use <strong>ⓘ Inspect link</strong> to check a destination before opening it.</p>
-            <p class="sample-alternatives" id="sample-alternatives" hidden></p>
-            <div class="card-grid" id="cards"></div>
-            <div id="empty" class="empty" hidden><h3 id="empty-title">No matching gifts</h3><p id="empty-message"></p></div>
-            <section id="research-leads" class="research-leads" aria-labelledby="leads-summary" hidden>
-              <h3 id="leads-summary"></h3>
-              <p>Leads that didn’t qualify.</p>
-              <div class="card-grid" id="lead-cards"></div>
-            </section>
-            <details id="run-details" class="run-details" hidden>
-              <summary>Run notes</summary>
-              <p id="discovery-status" hidden></p>
-              <ul class="run-notes" id="run-notes" hidden></ul>
-            </details>
-            <div class="results-footer"><button class="text-link" id="download" type="button">Download results <span aria-hidden="true">↓</span></button></div>
-          </div>
-        </div>
-      </section>
     </div>
   </main>
   <aside id="chat-dock" class="chat-dock" aria-label="Agent chat" hidden>
