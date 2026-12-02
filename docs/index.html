@@ -50,20 +50,29 @@
     <h1>Install Gift Search</h1>
     <p class="docs-lead">Find creative White Elephant, Secret Santa, and family gifts. Collaborate with agents to explore ideas and refine your search.</p>
 
+    <section class="install-panel" aria-labelledby="claude-install-title">
+      <h2 id="claude-install-title">Claude Code</h2>
+      <div class="install-terminal">
+        <pre><code id="claude-install-command">claude plugin marketplace add sriaradhyula/gift-search-agent-skill
+claude plugin install gift-search@gift-search-agent-skill</code></pre>
+        <button type="button" data-copy="claude-install-command" aria-label="Copy Claude Code install commands">Copy</button>
+      </div>
+      <p>Start a new session and run <code>/gift-search:gift-search</code> with your gift brief.</p>
+    </section>
+
     <section class="install-panel" aria-labelledby="choose-agent">
-      <h2 id="choose-agent">Choose your agent</h2>
+      <h2 id="choose-agent">Other Agent Skills-compatible harnesses</h2>
       <div class="install-agents" role="group" aria-labelledby="choose-agent">
-        <button type="button" data-agent="claude-code" aria-pressed="true">Claude Code</button>
         <button type="button" data-agent="codex" aria-pressed="false">Codex</button>
         <button type="button" data-agent="cursor" aria-pressed="false">Cursor</button>
         <button type="button" data-agent="gemini-cli" aria-pressed="false">Gemini CLI</button>
         <button type="button" data-agent="opencode" aria-pressed="false">OpenCode</button>
       </div>
       <div class="install-terminal">
-        <pre><code id="install-command" aria-live="polite">npx skills add sriaradhyula/gift-search-agent-skill --skill gift-search -a claude-code</code></pre>
+        <pre><code id="install-command" aria-live="polite">npx skills add sriaradhyula/gift-search-agent-skill --skill gift-search</code></pre>
         <button type="button" data-copy="install-command" aria-label="Copy install command">Copy</button>
       </div>
-      <p>Run this in your project, then start a new agent session and ask for a gift. <a href="./guide.html#install" data-guide-page>Installation help</a></p>
+      <p>Run this in your project, then start a new session and ask your agent to use Gift Search. <a href="./guide.html#manual-install" data-guide-page>Manual install</a></p>
     </section>
 
     <a class="docs-demo-link" href="./dashboard.html?demo=white-elephant">Try the $25 White Elephant demo <span aria-hidden="true">↗</span></a>

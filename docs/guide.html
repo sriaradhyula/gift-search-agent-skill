@@ -74,18 +74,20 @@ cd gift-search-agent-skill
       </section>
       <section id="install">
         <h2>Install the skill</h2>
-        <p>To use Gift Search inside your agent, choose the agent and run the command from your project.</p>
-        <div class="install-options" aria-label="Agent">
-          <button class="secondary" type="button" data-agent="claude-code" aria-pressed="false">Claude Code</button>
-          <button class="secondary" type="button" data-agent="codex" aria-pressed="true">Codex</button>
-          <button class="secondary" type="button" data-agent="gemini-cli" aria-pressed="false">Gemini CLI</button>
-          <button class="secondary" type="button" data-agent="opencode" aria-pressed="false">OpenCode</button>
-          <button class="secondary" type="button" data-agent="cursor" aria-pressed="false">Cursor</button>
-        </div>
-        <div class="code-block"><pre><code id="install-command" aria-live="polite">npx skills add sriaradhyula/gift-search-agent-skill --skill gift-search -a codex</code></pre><button type="button" class="copy" data-copy="install-command">Copy</button></div>
-        <p>Start a new agent session after installing. <a href="https://github.com/sriaradhyula/gift-search-agent-skill/blob/main/docs/local-options.md#install-the-skill-for-a-particular-agent">Install from a local copy or for all projects</a></p>
-        <h3 id="claude">Try it in Claude Code</h3>
-        <div class="code-block"><pre><code id="claude-command">/gift-search Find a creative Secret Santa gift for a coworker who likes puzzles. Budget $25 USD, shipping to the United States.</code></pre><button type="button" class="copy" data-copy="claude-command">Copy</button></div>
+        <h3 id="claude">Claude Code</h3>
+        <div class="code-block"><pre><code id="claude-install-command">claude plugin marketplace add sriaradhyula/gift-search-agent-skill
+claude plugin install gift-search@gift-search-agent-skill</code></pre><button type="button" class="copy" data-copy="claude-install-command">Copy</button></div>
+        <p>Start a new Claude Code session and try a live search.</p>
+        <div class="code-block"><pre><code id="claude-command">/gift-search:gift-search Find a dark chocolate gift for a friend for Christmas. Budget $55 USD, shipping to the United States.</code></pre><button type="button" class="copy" data-copy="claude-command">Copy</button></div>
+        <h3 id="agent-skills">Other Agent Skills-compatible harnesses</h3>
+        <div class="code-block"><pre><code id="portable-install-command">npx skills add sriaradhyula/gift-search-agent-skill --skill gift-search</code></pre><button type="button" class="copy" data-copy="portable-install-command">Copy</button></div>
+        <p>Choose Codex, Gemini CLI, OpenCode, or Cursor when prompted. Start a new session and ask your agent to use Gift Search. <a href="./index.html#choose-agent" data-guide-page>Get a command for your harness</a>.</p>
+        <h3 id="manual-install">Manual install</h3>
+        <p>Clone the repository and copy the entire <code>gift-search</code> folder to the skills directory documented by your harness. Keep its scripts, references, and assets with <code>SKILL.md</code>.</p>
+        <div class="code-block"><pre><code id="manual-install-command">git clone https://github.com/sriaradhyula/gift-search-agent-skill.git
+skills_dir=/path/to/your/harness/skills
+mkdir -p "$skills_dir"
+cp -R gift-search-agent-skill/skills/gift-search "$skills_dir/"</code></pre><button type="button" class="copy" data-copy="manual-install-command">Copy</button></div>
         <p>The skill saves an HTML dashboard after each search, tries to open it, and returns a link.</p>
       </section>
       <section id="example">
@@ -104,7 +106,10 @@ cd gift-search-agent-skill
       </section>
       <section id="update">
         <h2>Update the skill</h2>
-        <p>For a local install, pull the repository and rerun the install command. For a GitHub install, run the command below.</p>
+        <p>For a Claude Code marketplace install, refresh the marketplace and update the plugin.</p>
+        <div class="code-block"><pre><code id="claude-update-command">claude plugin marketplace update gift-search-agent-skill
+claude plugin update gift-search@gift-search-agent-skill</code></pre><button type="button" class="copy" data-copy="claude-update-command">Copy</button></div>
+        <p>For a Skills CLI install from GitHub, use the command below. For a local copy, pull the repository and repeat the install.</p>
         <div class="code-block"><pre><code id="update-command">npx skills update gift-search</code></pre><button type="button" class="copy" data-copy="update-command">Copy</button></div>
         <div class="guide-links"><a href="https://github.com/vercel-labs/skills">Skills CLI reference ↗</a></div>
       </section>

@@ -1,0 +1,12 @@
+{
+  "name": "gift-search-agent-skill",
+  "description": "Install the Gift Search skill in Claude Code.",
+  "owner": { "name": "Sri Aradhyula" },
+  "plugins": [
+    {
+      "name": "gift-search",
+      "source": "./",
+      "description": "Find gifts with parallel scouts, retailer verification, and a browser dashboard."
+    }
+  ]
+}

@@ -40,6 +40,7 @@
   box-shadow: 0 12px 32px light-dark(#233a2310, #0b100b38);
 }
 
+.install-panel + .install-panel { margin-top: 16px; }
 .install-panel h2 { font-size: .85rem; letter-spacing: 0; }
 
 .install-agents {

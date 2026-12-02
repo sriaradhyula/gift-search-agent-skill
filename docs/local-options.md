@@ -26,7 +26,7 @@ Use **Chat with Gift Search Agent** at the bottom right to message the selected 
 
 ## Install the skill for a particular agent
 
-Select an agent in the installer or pass `-a` with `claude-code`, `codex`, `gemini-cli`, `opencode`, or `cursor`. Add `--global` to install across projects. To install from a checkout, replace the GitHub repo name with its absolute path.
+For Claude Code, use the [marketplace commands](https://sriaradhyula.github.io/gift-search-agent-skill/guide.html#claude). You can also use the Skills CLI for Claude Code, Codex, Gemini CLI, OpenCode, or Cursor. Select a harness when prompted or pass `-a` with `claude-code`, `codex`, `gemini-cli`, `opencode`, or `cursor`. Add `--global` to install across projects. To install from a checkout, replace the GitHub repo name with its absolute path. For a manual install, copy the entire `skills/gift-search` folder into your harness’s skills directory.
 
 Run `npx skills update gift-search` to update an install from GitHub. For local installs, pull the checkout and rerun the installer. See the [Skills CLI options](https://github.com/vercel-labs/skills).
 

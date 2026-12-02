@@ -24,13 +24,24 @@ Claude Code can search the web. To add Google Shopping results, save a SerpApi k
 
 ## Install the skill
 
-Use Gift Search directly in Claude Code, Codex, Gemini CLI, OpenCode, or Cursor.
+### Claude Code
+
+```sh
+claude plugin marketplace add sriaradhyula/gift-search-agent-skill
+claude plugin install gift-search@gift-search-agent-skill
+```
+
+Start a new Claude Code session and run `/gift-search:gift-search` with your brief.
+
+### Other Agent Skills-compatible harnesses
 
 ```sh
 npx skills add sriaradhyula/gift-search-agent-skill --skill gift-search
 ```
 
-Start a new session and ask your agent to use the skill.
+Choose Codex, Gemini CLI, OpenCode, or Cursor when prompted. For a manual install, clone the repository and copy the entire `skills/gift-search` folder into your harness’s skills directory. [Installation guide](https://sriaradhyula.github.io/gift-search-agent-skill/guide.html#install)
+
+Start a new session and ask your agent to use Gift Search.
 
 > Find a creative Secret Santa gift for a coworker who loves dark chocolate. Keep it under $25 USD and check shipping to the United States.
 
