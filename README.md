@@ -33,6 +33,8 @@ claude plugin install gift-search@gift-search-agent-skill
 
 Start a new Claude Code session and run `/gift-search:gift-search` with your brief.
 
+To start the live dashboard from Claude Code, run `/gift-search:dashboard` (add `--demo` for the sample, or `--port 9000` to change the port).
+
 ### Other Agent Skills-compatible harnesses
 
 ```sh
