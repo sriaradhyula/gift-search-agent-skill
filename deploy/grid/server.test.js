@@ -41,6 +41,24 @@ test("Each recorded demo shortlists five scouted gifts and shows rejected leads"
   }
 });
 
+test("Every chocolate demo turn runs three scouts who each post and hand off", () => {
+  const chocolate = demoScenarios.find(({ id }) => id === "chocolate");
+  const { events } = createDemoRun(chocolate);
+  const plans = events.filter(({ kind }) => kind === "team-plan");
+  assert.equal(plans.length, 2);
+  for (const { scouts, turn } of plans) {
+    const expected = scouts.map(({ id }) => id);
+    assert.equal(new Set(expected).size, 3);
+    for (const kind of ["scout-start", "scout-handoff"]) {
+      assert.deepEqual(events.filter((event) => event.kind === kind && event.turn === turn)
+        .map(({ roleId }) => roleId), expected);
+    }
+    assert.deepEqual(events.filter(({ kind, message }) =>
+      kind === "board-post" && message.turn === turn && message.type === "highlight")
+      .map(({ message }) => message.roleId), expected);
+  }
+});
+
 test("Sample briefs cover the suggested interests at $25 and label broader alternatives", () => {
   for (const interests of ["Coffee & tea", "Cooking & baking", "Outdoors", "Gardening", "Arts & crafts", "Puzzles & games"]) {
     const report = runSample({ ...examples.secretSanta, interests });

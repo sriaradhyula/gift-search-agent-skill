@@ -146,21 +146,25 @@ export const demoScenarios = [
         scouts: [
           { name: "Bean-to-Bar Scout", persona: "Craft chocolate curator", focus: "Find a dark chocolate tasting flight." },
           { name: "Truffle Scout", persona: "Chocolate gift specialist", focus: "Check boxed truffle assortments." },
+          { name: "Shipping Scout", persona: "Delivered-cost researcher", focus: "Check how much of the $55 budget is left for shipping." },
         ],
         findings: [
           { names: ["Six-bar tasting set"], note: "The six-bar set has a tasting guide, but the retailer lists it at $80." },
           { names: ["Dark chocolate truffle assortment"], note: "The $50 assortment fits the brief, but its retailer page shows it is sold out." },
+          { names: ["Dark chocolate truffle assortment"], note: "Even if the $50 box comes back in stock, it leaves only $5 for shipping. A smaller box would give us more room." },
         ],
         review: "Neither lead works. Look for a smaller dark chocolate box that leaves room for shipping.",
       },
       {
         scouts: [
           { name: "Small Box Scout", persona: "Gift size and value researcher", focus: "Use the reviewer's feedback to check smaller assortments." },
-          { name: "Tasting Guide Scout", persona: "Guided tasting specialist", focus: "Check whether a lower-priced box still works as a tasting gift." },
+          { name: "Tasting Guide Scout", persona: "Guided tasting specialist", focus: "Find a lower-priced sampler with tasting notes." },
+          { name: "Pairing Scout", persona: "Flavor pairing specialist", focus: "Find dark chocolate gifts with different flavors and textures." },
         ],
         findings: [
-          { names: ["Dark chocolate truffle tasting box", "Dark drinking chocolate kit", "Dark chocolate bark sampler"], note: "The $38 truffle box leaves $17 for shipping. The $24 drinking kit and $21 bark sampler cost less." },
-          { names: ["Dark chocolate truffle tasting box", "Single-origin dark chocolate trio", "Dark chocolate orange peels"], note: "The $27 single-origin trio has tasting notes. The $19 candied orange peels offer a citrus pairing." },
+          { names: ["Dark chocolate truffle tasting box", "Dark drinking chocolate kit"], note: "The $38 truffle box leaves $17 for shipping. The $24 drinking chocolate kit leaves even more room." },
+          { names: ["Single-origin dark chocolate trio"], note: "The $27 single-origin trio comes with notes for tasting three different bars." },
+          { names: ["Dark chocolate bark sampler", "Dark chocolate orange peels"], note: "The $21 bark sampler adds crunch, and the $19 candied orange peels offer a citrus pairing." },
         ],
         review: "Lead with the $38 truffle box. Keep the bar trio, drinking chocolate, bark, and orange peels as lower-cost options. Confirm shipping and arrival dates before buying.",
       },
