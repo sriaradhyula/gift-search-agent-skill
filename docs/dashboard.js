@@ -664,7 +664,14 @@ function changeMode() {
 }
 
 demoMode.addEventListener("change", changeMode);
-searchMode.addEventListener("change", changeMode);
+searchMode.addEventListener("change", () => {
+  if (linkedDemo) {
+    const url = new URL(location.href);
+    url.searchParams.delete("demo");
+    history.replaceState(history.state, "", url);
+  }
+  changeMode();
+});
 select("try-demo").addEventListener("click", () => {
   demoMode.checked = true;
   changeMode();
@@ -931,8 +938,6 @@ if (gridMount) {
     // Browser storage is optional.
   }
 }
-if (linkedDemo && !form.hidden) {
-  demoMode.checked = true;
-  fillExampleBrief(linkedDemo.brief);
-}
+if (linkedDemo && !form.hidden) demoMode.checked = true;
+updateMode();
 const liveAvailability = checkLiveAvailability().finally(updateMode);
