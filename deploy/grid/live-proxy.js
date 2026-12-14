@@ -36,7 +36,7 @@ export function forwardLiveRequest(request, response, target, { token, path, gri
   upstream.on("error", () => {
     if (response.destroyed) return;
     if (response.headersSent) response.destroy();
-    else replyJson(response, 502, { error: "The paired Gift Search worker is unavailable." });
+    else replyJson(response, 502, { error: "The Gift Search worker is unavailable." });
   });
   response.once("close", () => upstream.destroy());
   request.once("error", () => upstream.destroy());

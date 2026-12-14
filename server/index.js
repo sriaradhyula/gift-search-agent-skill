@@ -5,7 +5,7 @@ import { readSerpApiKey } from "../skills/gift-search/scripts/shopping.mjs";
 import { chatWithHarness, managedSessionFiles, searchWithHarness, wipeWorkspaces } from "./claude-acp.js";
 import { readDashboardAsset } from "./dashboard-assets.js";
 import { MAX_RESEARCH_TURNS } from "./gift-team.js";
-import { gridStorageKey } from "./grid-session.js";
+import { allGridUsers, gridAccountPattern, gridStorageKey } from "./grid-session.js";
 import { availableHarnesses, harnessCommand, harnesses } from "./harnesses.js";
 import { fetchRetailerThumbnail } from "./retailer-evidence.js";
 import { listRuns, loadRun, newRun, prepareGridHistory, runSummary, saveRun, wipeRuns } from "./run-history.js";
@@ -20,6 +20,9 @@ const apiKey = demoOnly ? undefined : process.env.OPENAI_API_KEY?.trim();
 const useHarnesses = !demoOnly && process.argv.includes("--claude-acp");
 const liveEnabled = useHarnesses || Boolean(apiKey);
 const sessionWipe = useHarnesses && Boolean(gridStorageKey);
+if (allGridUsers && !sessionWipe) {
+  throw new Error("Shared Grid live search requires the managed Claude worker and the legacy Grid account.");
+}
 if (sessionWipe) {
   if (!managedSessionFiles || !process.env.GIFT_HISTORY_DIR?.trim()) {
     throw new Error("Set dedicated history and session directories for the paired Grid account.");
@@ -33,9 +36,12 @@ const serpApiKey = liveEnabled ? await readSerpApiKey().catch((error) => {
 const model = process.env.OPENAI_GIFT_MODEL || "gpt-5-mini";
 const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
 let searching = false;
-let activeRunId = null;
-let activeSessionRequests = 0;
-let wipingSession = false;
+const activeSessions = new Map();
+let activeGridChats = 0;
+
+function supportsHarness(harness) {
+  return typeof harness === "string" && Object.hasOwn(harnesses, harness) && (!allGridUsers || harness === "claude");
+}
 
 function sendJson(response, status, body) {
   response.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
@@ -95,13 +101,16 @@ function logActivity(event) {
   if (event.kind === "review-complete") console.log(`[${event.role}] Review complete`);
 }
 
-async function handleSearch(request, response) {
+async function handleSearch(request, response, session) {
   if (request.method !== "POST") return sendJson(response, 405, { error: "Use POST to search." });
   if (!localJson(request)) {
     return sendJson(response, 403, { error: "Open the local dashboard to search." });
   }
   if (!liveEnabled) return sendJson(response, 503, { error: "Start with npm start for Claude Code, or set OPENAI_API_KEY and run npm run start:openai." });
-  if (searching) return sendJson(response, 409, { error: "Wait for the current research run to finish." });
+  if (searching) return sendJson(response, 409, { error: allGridUsers
+    ? "The Grid search worker is busy. Try again in a moment."
+    : "Wait for the current research run to finish." });
+  const { account } = session;
   const stream = useHarnesses && request.headers.accept === "application/x-ndjson";
   let sendEvent;
   let record;
@@ -121,7 +130,7 @@ async function handleSearch(request, response) {
     let brief;
     let prior;
     if (useHarnesses && runId !== undefined) {
-      prior = await loadRun(runId);
+      prior = await loadRun(runId, account);
       if (!prior) return sendJson(response, 404, { error: "The saved run was not found." });
     }
     let focus = prior?.refinementFocus;
@@ -145,7 +154,7 @@ async function handleSearch(request, response) {
       if (!Number.isInteger(researchTurns) || researchTurns < 1 || researchTurns > MAX_RESEARCH_TURNS) {
         return sendJson(response, 400, { error: `Choose between 1 and ${MAX_RESEARCH_TURNS} research turns.` });
       }
-      if (typeof harness !== "string" || !Object.hasOwn(harnesses, harness)) {
+      if (!supportsHarness(harness)) {
         return sendJson(response, 400, { error: "Choose a supported research harness." });
       }
       if (!harnessCommand(harness)) {
@@ -161,8 +170,8 @@ async function handleSearch(request, response) {
       record.status = "running";
       // Keep the completed turns and replace any partial attempt at the next turn.
       record.events = record.events.slice(0, record.committedEvents);
-      activeRunId = record.id;
-      await saveRun(record);
+      session.activeRunId = record.id;
+      await saveRun(record, account);
     }
     if (stream) sendEvent = startStream(response);
     if (record) sendEvent?.({ kind: "run-started", id: record.id, harness, completedTurns: record.completedTurns });
@@ -173,7 +182,7 @@ async function handleSearch(request, response) {
     };
     const report = record
       ? await searchWithHarness(brief, {
-        harness, serpApiKey, signal, researchTurns, onEvent, resume: record.checkpoint, focus,
+        harness, account, serpApiKey, signal, researchTurns, onEvent, resume: record.checkpoint, focus,
         recheckGifts: refining ? record.report.gifts : undefined,
         checkedOn: !refining && record.report.gifts.length ? record.report.checkedOn : undefined,
         async onCheckpoint(checkpoint, report) {
@@ -185,7 +194,7 @@ async function handleSearch(request, response) {
           record.events.push(...pendingEvents);
           record.committedEvents = record.events.length;
           pendingEvents = [];
-          await saveRun(record);
+          await saveRun(record, account);
         },
       })
       : await searchGifts(brief, { apiKey, serpApiKey, model, signal });
@@ -194,7 +203,7 @@ async function handleSearch(request, response) {
       record.status = "complete";
       record.events.push(...pendingEvents);
       pendingEvents = [];
-      await saveRun(record);
+      await saveRun(record, account);
     }
     if (stream) {
       sendEvent({ kind: "report", report, ...(record && { id: record.id }) });
@@ -204,7 +213,7 @@ async function handleSearch(request, response) {
     if (record) {
       record.status = response.destroyed ? "stopped" : "failed";
       record.events.push(...pendingEvents);
-      await saveRun(record).catch(() => console.warn("Could not save the latest research history."));
+      await saveRun(record, account).catch(() => console.warn("Could not save the latest research history."));
     }
     if (!response.destroyed) {
       if (useHarnesses) {
@@ -220,11 +229,11 @@ async function handleSearch(request, response) {
     }
   } finally {
     searching = false;
-    activeRunId = null;
+    session.activeRunId = null;
   }
 }
 
-async function handleChat(request, response) {
+async function handleChat(request, response, account) {
   if (!useHarnesses) return sendJson(response, 503, { error: "Start the local harness dashboard with npm start." });
   if (request.method !== "POST") return sendJson(response, 405, { error: "Use POST to chat." });
   if (!localJson(request)) return sendJson(response, 403, { error: "Open the local page to chat." });
@@ -242,7 +251,7 @@ async function handleChat(request, response) {
     return;
   }
   const harness = body.harness ?? "claude";
-  if (typeof harness !== "string" || !Object.hasOwn(harnesses, harness) || !harnessCommand(harness)) {
+  if (!supportsHarness(harness) || !harnessCommand(harness)) {
     return sendJson(response, 400, { error: "Select an available chat harness." });
   }
   const controller = new AbortController();
@@ -251,7 +260,7 @@ async function handleChat(request, response) {
   try {
     const messages = body.messages.map(({ role, content }) => ({ role, content }));
     await chatWithHarness({ messages, context: body.context, suggestRefinement: body.suggestRefinement === true }, {
-      harness,
+      harness, account,
       signal: controller.signal,
       onEvent(event) {
         logActivity(event);
@@ -265,16 +274,16 @@ async function handleChat(request, response) {
   response.end();
 }
 
-async function handleHistory(request, response, id) {
+async function handleHistory(request, response, id, { account, activeRunId }) {
   if (!useHarnesses) return sendJson(response, 404, { error: "Search history is unavailable." });
   if (request.method !== "GET") return sendJson(response, 405, { error: "Use GET to read search history." });
   if (!localOrigin(request)) return sendJson(response, 403, { error: "Open the local dashboard to read history." });
   try {
-    if (!id) return sendJson(response, 200, await listRuns(activeRunId));
+    if (!id) return sendJson(response, 200, await listRuns(activeRunId, account));
     const thumbnail = /^([^/]+)\/gifts\/([0-4])\/thumbnail\/([0-9a-f]{8})$/.exec(id);
     if (thumbnail) {
       const [, runId, position, key] = thumbnail;
-      const record = await loadRun(runId);
+      const record = await loadRun(runId, account);
       const gift = record?.report.mode === "live" ? record.report.gifts[Number(position)] : null;
       if (typeof gift?.url !== "string" || giftThumbnailKey(gift.url) !== key) return sendJson(response, 404, { error: "No product photo." });
       const controller = new AbortController();
@@ -285,7 +294,7 @@ async function handleHistory(request, response, id) {
       response.writeHead(200, { "Content-Type": photo.type, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
       return response.end(photo.body);
     }
-    const record = await loadRun(id);
+    const record = await loadRun(id, account);
     if (!record) return sendJson(response, 404, { error: "The saved run was not found." });
     return sendJson(response, 200, {
       ...runSummary(record, activeRunId), report: record.report, events: record.events, committedEvents: record.committedEvents,
@@ -296,22 +305,45 @@ async function handleHistory(request, response, id) {
   }
 }
 
-async function handleWipe(request, response) {
+async function handleWipe(request, response, session) {
   if (!sessionWipe) return sendJson(response, 404, { error: "Session wipe is unavailable." });
   if (request.method !== "POST") return sendJson(response, 405, { error: "Use POST to wipe the session." });
   if (!localJson(request)) return sendJson(response, 403, { error: "Open the dashboard to wipe the session." });
-  if (wipingSession || activeSessionRequests) {
+  if (session.wiping || session.requests) {
     return sendJson(response, 409, { error: "Wait for active searches and chat replies to finish, then try again." });
   }
-  wipingSession = true;
+  session.wiping = true;
   try {
-    await wipeWorkspaces();
-    await wipeRuns();
+    await wipeWorkspaces(session.account);
+    await wipeRuns(session.account);
     sendJson(response, 200, { wiped: true });
   } catch {
     sendJson(response, 500, { error: "The session could not be fully wiped. Try again." });
   } finally {
-    wipingSession = false;
+    session.wiping = false;
+  }
+}
+
+async function handleSession(request, response, path, account) {
+  const session = activeSessions.get(account) ?? { account, activeRunId: null, wiping: false, requests: 0 };
+  activeSessions.set(account, session);
+  try {
+    if (path === "/api/session/wipe") return await handleWipe(request, response, session);
+    if (session.wiping) return sendJson(response, 409, { error: "The session is being wiped. Try again in a moment." });
+    const chat = allGridUsers && (path === "/api/chat" || path === "/api/claude/chat");
+    if (chat && activeGridChats >= 2) return sendJson(response, 409, { error: "Grid chat is busy. Try again in a moment." });
+    if (chat) activeGridChats++;
+    session.requests++;
+    try {
+      if (path === "/api/search") return await handleSearch(request, response, session);
+      if (path === "/api/chat" || path === "/api/claude/chat") return await handleChat(request, response, account);
+      return await handleHistory(request, response, path.slice("/api/runs/".length), session);
+    } finally {
+      session.requests--;
+      if (chat) activeGridChats--;
+    }
+  } finally {
+    if (!session.requests && !session.wiping) activeSessions.delete(account);
   }
 }
 
@@ -319,28 +351,20 @@ const server = createServer(async (request, response) => {
   if (!hosts.has(request.headers.host)) return sendJson(response, 403, { error: "Use the loopback dashboard address." });
 
   const path = request.url.split("?")[0];
-  if (sessionWipe && path.startsWith("/api/") && path !== "/api/config"
-      && request.headers["x-gift-grid-account"] !== gridStorageKey) {
-    return sendJson(response, 403, { error: "Open Gift Search from the paired Grid account." });
+  const account = sessionWipe ? request.headers["x-gift-grid-account"] : null;
+  if (sessionWipe && path.startsWith("/api/") && (path !== "/api/config" || account !== undefined)
+      && (!gridAccountPattern.test(account ?? "") || (!allGridUsers && account !== gridStorageKey))) {
+    return sendJson(response, 403, { error: "Open Gift Search from an authorized Grid account." });
   }
-  if (path === "/api/session/wipe") return handleWipe(request, response);
   const historyRoute = path === "/api/runs" || path.startsWith("/api/runs/");
   const chatRoute = path === "/api/chat" || path === "/api/claude/chat";
-  if (path === "/api/search" || chatRoute || historyRoute) {
-    if (wipingSession) return sendJson(response, 409, { error: "The session is being wiped. Try again in a moment." });
-    activeSessionRequests++;
-    try {
-      if (path === "/api/search") return await handleSearch(request, response);
-      if (chatRoute) return await handleChat(request, response);
-      return await handleHistory(request, response, path.slice("/api/runs/".length));
-    } finally {
-      activeSessionRequests--;
-    }
+  if (path === "/api/search" || path === "/api/session/wipe" || chatRoute || historyRoute) {
+    return handleSession(request, response, path, account);
   }
   if (path === "/api/config" && request.method === "GET") {
     return sendJson(response, 200, {
       live: liveEnabled, shopping: liveEnabled && Boolean(serpApiKey), claude: useHarnesses, maxResearchTurns: MAX_RESEARCH_TURNS,
-      ...(useHarnesses && { harnesses: availableHarnesses(), defaultHarness: "claude", history: true, refinements: true, retailerThumbnails: true }),
+      ...(useHarnesses && { harnesses: availableHarnesses().filter(({ id }) => supportsHarness(id)), defaultHarness: "claude", history: true, refinements: true, retailerThumbnails: true }),
       ...(sessionWipe && { sessionWipe: true }),
     });
   }

@@ -313,6 +313,34 @@ test("Grid streams a live run through the relay only for the paired account", { 
   assert.equal(received, 2);
 });
 
+test("Shared Grid runtime derives the worker account from the signed token", { timeout: 10_000 }, async (t) => {
+  const accounts = [];
+  const worker = createHttpServer((request, response) => {
+    accounts.push(request.headers["x-gift-grid-account"]);
+    request.resume();
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end('{"live":true}');
+  }).listen(0, "127.0.0.1");
+  await once(worker, "listening");
+  t.after(() => worker.closeAllConnections());
+  t.after(() => new Promise((done) => worker.close(done)));
+  const origin = "https://grid.example.test";
+  const { request, token } = await gridRuntime(t, {
+    GIFT_GRID_ALLOW_ALL_USERS: "1", GIFT_GRID_LIVE_SUBJECT: "fixture-user",
+    GIFT_GRID_LIVE_TOKEN: randomBytes(32).toString("hex"),
+    GIFT_GRID_LIVE_WORKER: `http://127.0.0.1:${worker.address().port}`, GIFT_GRID_BROWSER_ORIGIN: origin,
+  });
+  const reader = await token({ subject: "other-user" });
+  const runner = await token({ subject: "other-user", scopes: ["gift-search:live"] });
+  const post = { headers: { origin, "content-type": "application/json", "x-gift-grid-account": accountKey("fixture-user") }, body: "{}" };
+  assert.deepEqual(await (await request("/api/config", reader)).json(), { live: true });
+  assert.equal((await request("/api/search", undefined, "POST", post)).status, 401);
+  assert.equal((await request("/api/search", reader, "POST", post)).status, 403);
+  assert.equal((await request("/api/search", runner, "POST", post)).status, 200);
+  assert.equal((await request("/api/runs", await token())).status, 200);
+  assert.deepEqual(accounts, [accountKey("other-user"), accountKey("other-user"), accountKey("fixture-user")]);
+});
+
 test("Managed worker clears only its saved runs and scratch files while idle", { timeout: 10_000 }, async (t) => {
   const workspace = await mkdtemp(join(tmpdir(), "gift-wipe-test-"));
   const sessions = join(workspace, "sessions");
@@ -338,13 +366,21 @@ const { join } = require("node:path");
 const { createInterface } = require("node:readline");
 const send = (message) => console.log(JSON.stringify(message));
 createInterface({ input: process.stdin }).on("line", (line) => {
-  const { id, method } = JSON.parse(line);
+  const { id, method, params } = JSON.parse(line);
   if (method === "initialize") send({ id, result: { protocolVersion: 1 } });
   if (method === "session/new") {
+    if (process.env.FIXTURE_REQUIRE_BUDGET && params._meta?.claudeCode.options.maxBudgetUsd !== 1) process.exit(1);
     writeFileSync(join(process.env.HOME, "synthetic-transcript"), "chat");
     send({ id, result: { sessionId: "fixture" } });
   }
   if (method === "session/prompt") {
+    if (params.prompt[0]?.text.startsWith("Apply the Gift Search skill")) {
+      const text = params.prompt[0].text.includes("You are the Team planner") ? '{"scouts":[]}' : '{"candidates":[]}';
+      send({ method: "session/update", params: { sessionId: "fixture", update: {
+        sessionUpdate: "agent_message_chunk", content: { type: "text", text },
+      } } });
+      return send({ id, result: { stopReason: "end_turn" } });
+    }
     const wait = setInterval(() => {
       if (!existsSync(process.env.FIXTURE_RELEASE)) return;
       clearInterval(wait);
@@ -362,13 +398,16 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     }
     await rm(workspace, { recursive: true, force: true });
   });
-  async function startWorker(subject) {
+  async function startWorker(subject, shared = false) {
     const port = await availablePort();
     const worker = spawn(process.execPath, ["server/index.js", "--claude-acp"], {
       env: { ...process.env, HOME: workspace, PORT: String(port), GIFT_SESSION_DIR: sessions, GIFT_HISTORY_DIR: history,
-        GIFT_GRID_LIVE_SUBJECT: subject, CLAUDE_ACP_EXECUTABLE: harness, FIXTURE_RELEASE: release,
+        GIFT_GRID_LIVE_SUBJECT: subject, GIFT_GRID_ALLOW_ALL_USERS: shared ? "1" : "0",
+        CLAUDE_ACP_EXECUTABLE: harness, FIXTURE_RELEASE: release, FIXTURE_REQUIRE_BUDGET: shared ? "1" : "",
         SERPAPI_API_KEY: "", SERPAPI_API_KEY_FILE: "",
-        GIFT_CLAUDE_LITELLM_BASE_URL: "", GIFT_CLAUDE_LITELLM_TOKEN: "", GIFT_CLAUDE_LITELLM_MODEL: "" },
+        GIFT_CLAUDE_LITELLM_BASE_URL: shared ? "http://127.0.0.1:1" : "",
+        GIFT_CLAUDE_LITELLM_TOKEN: shared ? "test-key" : "", GIFT_CLAUDE_LITELLM_MODEL: shared ? "test-model" : "",
+        GIFT_CLAUDE_SESSION_BUDGET_USD: shared ? "1" : "" },
     });
     const exit = once(worker, "exit");
     workers.push({ worker, exit });
@@ -394,9 +433,29 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   assert.equal((await (await local("config")).json()).sessionWipe, undefined);
   assert.equal((await local("session/wipe", post({}))).status, 404);
 
-  const chat = await request("chat", post({ messages: [{ role: "user", content: "Test chat" }] }));
+  const shared = await startWorker(subject, true);
+  const otherAccount = accountKey("other-user");
+  const asOther = (path, options = {}) => shared(path, {
+    ...options, headers: { ...options.headers, "x-gift-grid-account": otherAccount },
+  });
+  assert.equal((await shared(`runs/${runId}`)).status, 200);
+  assert.equal((await asOther(`runs/${runId}`)).status, 404);
+  assert.equal((await asOther(`runs/${runId}/gifts/0/thumbnail/26ab56cd`)).status, 404);
+  assert.equal((await asOther("search", post({ runId }))).status, 404);
+  assert.deepEqual(await (await asOther("runs")).json(), []);
+  const search = await asOther("search", post({ ...demoScenarios.find(({ id }) => id === "chocolate").brief, harness: "claude" }));
+  assert.equal(search.status, 200);
+  assert.equal((await search.json()).mode, "live");
+  const [otherRun] = await (await asOther("runs")).json();
+  assert.equal(otherRun.status, "complete");
+  assert.equal((await shared(`runs/${otherRun.id}`)).status, 404);
+
+  const chat = await shared("chat", post({ messages: [{ role: "user", content: "Test chat" }] }));
   assert.equal(chat.status, 200);
-  assert.equal((await request("session/wipe", post({}))).status, 409);
+  assert.equal((await shared("session/wipe", post({}))).status, 409);
+  assert.deepEqual(await (await asOther("session/wipe", post({}))).json(), { wiped: true });
+  assert.deepEqual(await (await asOther("runs")).json(), []);
+  assert.equal((await shared(`runs/${runId}`)).status, 200);
   await writeFile(release, "");
   assert.match(await chat.text(), /"kind":"done"/);
   assert.deepEqual((await readdir(accountSessions)).sort(), ["gift-search-acp-Legacy", "unrelated.txt"]);

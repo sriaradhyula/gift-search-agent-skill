@@ -7,23 +7,24 @@ import { createInterface } from "node:readline";
 import { productUrl } from "../skills/gift-search/scripts/report.mjs";
 import { discoverShopping } from "../skills/gift-search/scripts/shopping.mjs";
 import { runGiftTeam } from "./gift-team.js";
-import { gridStorageKey } from "./grid-session.js";
+import { allGridUsers, gridStorageKey } from "./grid-session.js";
 import { listingKey, liveReport } from "./search.js";
 import { claudeUsesLiteLLM, harnessCommand, harnessEnvironment, harnesses } from "./harnesses.js";
 import { collectRetailerEvidence, usesAgentCoreSearch } from "./retailer-evidence.js";
 
 const skillPath = new URL("../skills/gift-search/SKILL.md", import.meta.url);
 const sessionDir = process.env.GIFT_SESSION_DIR?.trim();
-const workspaceRoot = gridStorageKey && sessionDir ? join(sessionDir, gridStorageKey) : null;
-export const managedSessionFiles = Boolean(workspaceRoot);
+export const managedSessionFiles = Boolean(gridStorageKey && sessionDir);
 
-async function createWorkspace(prefix) {
-  if (!workspaceRoot) return mkdtemp(join(tmpdir(), prefix));
+async function createWorkspace(prefix, account) {
+  if (!account) return mkdtemp(join(tmpdir(), prefix));
+  const workspaceRoot = join(sessionDir, account);
   await mkdir(workspaceRoot, { recursive: true, mode: 0o700 });
   return mkdtemp(join(workspaceRoot, prefix));
 }
 
-export async function wipeWorkspaces() {
+export async function wipeWorkspaces(account) {
+  const workspaceRoot = join(sessionDir, account);
   const entries = await readdir(workspaceRoot, { withFileTypes: true }).catch((error) => {
     if (error.code === "ENOENT") return [];
     throw error;
@@ -39,6 +40,9 @@ const budgetSetting = process.env.GIFT_CLAUDE_SESSION_BUDGET_USD?.trim();
 const maxBudgetUsd = budgetSetting ? Number(budgetSetting) : undefined;
 if (maxBudgetUsd !== undefined && (!Number.isFinite(maxBudgetUsd) || maxBudgetUsd <= 0)) {
   throw new Error("GIFT_CLAUDE_SESSION_BUDGET_USD must be a positive dollar amount.");
+}
+if (allGridUsers && (!claudeUsesLiteLLM || !(maxBudgetUsd > 0 && maxBudgetUsd <= 1))) {
+  throw new Error("Shared Grid live search requires LiteLLM and a Claude session budget of at most $1.");
 }
 
 function hasNativeWebTools(harness) {
@@ -278,12 +282,12 @@ async function researchRole(harness, { skill, job, instructions, data, required,
 }
 
 export async function searchWithHarness(brief, {
-  harness = "claude", serpApiKey, signal, researchTurns = 1, resume, checkedOn, focus, recheckGifts,
+  harness = "claude", account, serpApiKey, signal, researchTurns = 1, resume, checkedOn, focus, recheckGifts,
   onEvent = () => {}, onCheckpoint = async () => {},
 }) {
   const skill = await readFile(skillPath, "utf8");
   const shopping = serpApiKey ? discoverShopping(brief, serpApiKey, signal).catch(() => null) : Promise.resolve(null);
-  const cwd = await createWorkspace("gift-search-acp-");
+  const cwd = await createWorkspace("gift-search-acp-", account);
   async function makeReport(team) {
     const discovery = await shopping;
     const discoveryNote = discovery?.note ?? (serpApiKey
@@ -376,8 +380,8 @@ export async function searchWithHarness(brief, {
   }
 }
 
-export async function chatWithHarness({ messages, context, suggestRefinement }, { harness = "claude", signal, onEvent }) {
-  const cwd = await createWorkspace("gift-chat-acp-");
+export async function chatWithHarness({ messages, context, suggestRefinement }, { harness = "claude", account, signal, onEvent }) {
+  const cwd = await createWorkspace("gift-chat-acp-", account);
   try {
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(180_000)]);
     deadline.throwIfAborted();
