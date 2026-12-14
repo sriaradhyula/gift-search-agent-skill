@@ -1,6 +1,6 @@
 # Gift Search on Grid
 
-The hosted app runs the sample scenarios in the browser. **Multi-agent Collaboration** animates the handoffs and **Research memory** shows how the next turn uses the reviewer’s feedback. Live searches can run through the local launcher or through an optional worker paired to a signed-in Grid account.
+The hosted app runs the sample scenarios in the browser. **Multi-agent Collaboration** animates the handoffs and **Research memory** shows how the next turn uses the reviewer’s feedback. A managed worker can provide live search to signed-in Grid users.
 
 ## Deploy the demo app
 
@@ -36,15 +36,16 @@ Install the server dependencies with `npm ci`. Configure the worker with the fol
 | `GIFT_CLAUDE_LITELLM_BASE_URL` | Private LiteLLM gateway origin |
 | `GIFT_CLAUDE_LITELLM_MODEL` | Claude model alias backed by Bedrock |
 | `GIFT_CLAUDE_LITELLM_TOKEN` | Dedicated, budgeted virtual key supplied from the secret store |
-| `GIFT_CLAUDE_SESSION_BUDGET_USD` | Estimated per-session cap, such as `1` |
+| `GIFT_CLAUDE_SESSION_BUDGET_USD` | Claude Code's estimated model-spend limit for each ACP session. Set `1` for shared Grid live search. |
 | `GIFT_AGENTCORE_WEB_SEARCH_REGION` | AWS Region of the AgentCore endpoint |
 | `GIFT_AGENTCORE_WEB_SEARCH_ENDPOINT` | HTTPS DNS name of the AgentCore interface VPC endpoint |
-| `GIFT_GRID_LIVE_SUBJECT` | The same paired account subject used by the Grid runtime |
+| `GIFT_GRID_LIVE_SUBJECT` | Existing paired account subject, retained for its history and paired-mode fallback |
+| `GIFT_GRID_ALLOW_ALL_USERS` | Set to `1` on the worker and runtime to enable live search for signed-in Grid users with the app scopes |
 | `GIFT_HISTORY_DIR` | Writable history directory, such as `/var/lib/gift-search/runs` |
 | `GIFT_SESSION_DIR` | Writable scratch directory on a pod-local volume, such as `/tmp/gift-search-sessions` |
 
-Give the worker an AWS workload identity with `bedrock-agentcore:InvokeWebSearch` permission on `arn:aws:bedrock-agentcore:<region>:aws:tool/web-search.v1`. The private endpoint carries text searches from the server. Exact retailer pages still use the server's public HTTPS fetcher, and optional SerpApi Google Shopping results still count as leads. The LiteLLM virtual key budget covers model calls. AgentCore search has separate AWS billing.
+Give the worker an AWS workload identity with `bedrock-agentcore:InvokeWebSearch` permission on `arn:aws:bedrock-agentcore:<region>:aws:tool/web-search.v1`. The private endpoint carries text searches from the server. Exact retailer pages still use the server's public HTTPS fetcher, and optional SerpApi Google Shopping results still count as leads. The LiteLLM virtual key budget covers model calls. AgentCore search has separate AWS billing. A gift run can start multiple ACP sessions across its planner, scouts, and reviewer.
 
-On Grid, **Search history** opens automatically and shows only the paired account’s saved runs. **Wipe session** removes that account’s saved runs, research memory, and leftover scratch files from the worker, and clears the active tab. Wait for any active search or chat reply to finish first. Claude subprocesses use a fresh scratch home, which is removed with the workspace when the request ends. Downloads, shared copies, backups, and records held by model or search providers have their own retention.
+The runtime derives the account key from the verified Grid token's subject and sends it through the authenticated private relay. **Search history** opens automatically and shows the signed-in account’s saved runs. **Wipe session** removes that account’s runs, research memory, and leftover scratch files, and clears the active tab. Wait for that account’s active search or chat reply to finish first. Claude subprocesses use a fresh scratch home, which is removed with the workspace when the request ends. Downloads, shared copies, backups, and records held by model or search providers have their own retention.
 
-Keep each worker dedicated to its paired account. On the first upgrade from unscoped storage, keep the existing pairing so the worker can migrate the previous saved runs to their owner. Later pairings get separate history.
+Roll out the shared worker before the runtime. Keep one worker replica on the history volume and retain the legacy subject so any unscoped runs can migrate to their original owner. To return to paired mode, remove `GIFT_GRID_ALLOW_ALL_USERS` from both deployments.

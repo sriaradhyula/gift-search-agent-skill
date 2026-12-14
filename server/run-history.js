@@ -5,8 +5,11 @@ import { join, resolve } from "node:path";
 import { gridStorageKey } from "./grid-session.js";
 
 const historyRoot = resolve(process.env.GIFT_HISTORY_DIR?.trim() || join(homedir(), ".local", "state", "gift-search", "runs"));
-const historyDir = gridStorageKey ? join(historyRoot, "grid", gridStorageKey) : historyRoot;
 const runIdPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+
+function historyDirectory(account) {
+  return account ? join(historyRoot, "grid", account) : historyRoot;
+}
 
 async function readDirectory(directory) {
   return readdir(directory).catch((error) => {
@@ -25,6 +28,7 @@ function checkpointFile(file) {
 }
 
 export async function prepareGridHistory() {
+  const historyDir = historyDirectory(gridStorageKey);
   await mkdir(historyDir, { recursive: true, mode: 0o700 });
   // The old volume had one paired account. Claim its unscoped history exactly once.
   const claim = join(historyRoot, ".grid-history-owner");
@@ -40,7 +44,8 @@ export async function prepareGridHistory() {
   }
 }
 
-export async function wipeRuns() {
+export async function wipeRuns(account) {
+  const historyDir = historyDirectory(account);
   for (const file of await readDirectory(historyDir)) {
     if (runFile(file) || checkpointFile(file)) await rm(join(historyDir, file), { force: true });
   }
@@ -54,7 +59,8 @@ export function newRun(brief, harness, report) {
   };
 }
 
-export async function saveRun(record) {
+export async function saveRun(record, account) {
+  const historyDir = historyDirectory(account);
   await mkdir(historyDir, { recursive: true, mode: 0o700 });
   const temporary = join(historyDir, `.${record.id}.${randomUUID()}.tmp`);
   const file = join(historyDir, `${record.id}.json`);
@@ -68,10 +74,10 @@ export async function saveRun(record) {
   }
 }
 
-export async function loadRun(id) {
+export async function loadRun(id, account) {
   if (typeof id !== "string" || !runIdPattern.test(id)) return null;
   try {
-    const record = JSON.parse(await readFile(join(historyDir, `${id}.json`), "utf8"));
+    const record = JSON.parse(await readFile(join(historyDirectory(account), `${id}.json`), "utf8"));
     if (record?.version === 1 && record.id === id && record.brief && Array.isArray(record.report?.gifts)
         && Array.isArray(record.events) && Number.isInteger(record.committedEvents)) return record;
     return null;
@@ -90,11 +96,11 @@ export function runSummary(record, activeRunId) {
   };
 }
 
-export async function listRuns(activeRunId) {
-  const files = await readDirectory(historyDir);
+export async function listRuns(activeRunId, account) {
+  const files = await readDirectory(historyDirectory(account));
   const records = await Promise.all(files
     .filter(runFile)
-    .map((file) => loadRun(file.slice(0, -5)).catch(() => null)));
+    .map((file) => loadRun(file.slice(0, -5), account).catch(() => null)));
   return records.filter(Boolean).map((record) => runSummary(record, activeRunId))
     .sort((first, second) => second.updatedAt.localeCompare(first.updatedAt));
 }

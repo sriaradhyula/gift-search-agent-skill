@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import { jwtVerify } from "jose";
 import { readDashboardAsset } from "../../server/dashboard-assets.js";
-import { gridStorageKey, gridSubject as liveSubject } from "../../server/grid-session.js";
+import { allGridUsers, gridAccountKey, gridSubject as liveSubject } from "../../server/grid-session.js";
 import { forwardLiveRequest, isLiveRoute, replyJson } from "./live-proxy.js";
 import registration from "./registration.json" with { type: "json" };
 
@@ -57,13 +57,13 @@ const server = createServer(async (request, response) => {
   }
 
   if (liveRoute) {
-    const owner = liveEnabled && identity.sub === liveSubject;
-    if (path === "/api/config" && !owner) return replyJson(response, 200, { live: false });
-    if (!owner) return replyJson(response, liveEnabled ? 403 : 404, { error: "Live search is available to the paired Grid account." });
+    const canSearch = liveEnabled && (allGridUsers || identity.sub === liveSubject);
+    if (path === "/api/config" && !canSearch) return replyJson(response, 200, { live: false });
+    if (!canSearch) return replyJson(response, liveEnabled ? 403 : 404, { error: "Live search is unavailable for this Grid account." });
     if (request.method === "POST" && (request.headers.origin !== browserOrigin || request.headers["sec-fetch-site"] === "cross-site")) {
       return replyJson(response, 403, { error: "Open Gift Search in Grid to start a live run." });
     }
-    return forwardLiveRequest(request, response, workerOrigin, { token: workerToken, path, gridAccount: gridStorageKey });
+    return forwardLiveRequest(request, response, workerOrigin, { token: workerToken, path, gridAccount: gridAccountKey(identity.sub) });
   }
 
   try {
