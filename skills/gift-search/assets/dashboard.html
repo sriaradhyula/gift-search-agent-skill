@@ -155,8 +155,12 @@ h2 { letter-spacing: -0.035em; }
 .intro h1 { font-size: clamp(1.6rem, 1.3rem + 1.25vw, 2.3rem); }
 .intro h1 em { color: var(--gold); white-space: nowrap; }
 .intro p { margin-top: 5px; font-size: .86rem; line-height: 1.4; }
-.intro #try-demo { flex: none; min-height: 36px; padding: 5px 12px; background: var(--gold); color: #472a19; border-color: var(--gold); }
-.intro #try-demo:hover { background: var(--cream); }
+.intro .install-skill {
+  min-block-size: 44px; max-inline-size: 100%; margin-top: 12px;
+  color: #510b22; background: var(--cream); border-color: var(--cream);
+}
+.intro .install-skill:hover { background: var(--gold); border-color: var(--gold); }
+.intro .install-skill:focus-visible { outline-color: var(--gold); }
 .primary, .secondary {
   min-height: 42px;
   padding: 10px 15px;
@@ -574,8 +578,7 @@ dialog p:not(.card-category) { margin-top: 10px; line-height: 1.5; }
 }
 
 @media (pointer: coarse) {
-  .holiday-dashboard :is(.primary, .secondary, .mode-picker label, .demo-options label, .theme-picker select, .field input, .field select, .chip, .inspect-card-link),
-  .intro #try-demo { min-block-size: 44px; }
+  .holiday-dashboard :is(.primary, .secondary, .mode-picker label, .demo-options label, .theme-picker select, .field input, .field select, .chip, .inspect-card-link) { min-block-size: 44px; }
   .holiday-dashboard .inspect-card-link { min-inline-size: 44px; }
   .holiday-dashboard .budget-input input { min-block-size: 42px; }
 }
@@ -619,8 +622,8 @@ dialog p:not(.card-category) { margin-top: 10px; line-height: 1.5; }
       <div>
         <h1 id="page-title">Find <em>the gift.</em></h1>
         <p>Creative gifts for White Elephant, Secret Santa, and family.</p>
+        <a class="secondary install-skill" href="https://sriaradhyula.github.io/gift-search-agent-skill/#claude-install-title" target="_blank" rel="noopener noreferrer">Install Gift Search Skill in your Claude Code <span aria-hidden="true">↗</span></a>
       </div>
-      <button id="try-demo" class="secondary" type="button" hidden>Try a demo</button>
     </section>
     <section id="demo-controls" class="demo-controls" aria-labelledby="demo-title" hidden>
       <div class="demo-intro">
@@ -2436,7 +2439,6 @@ function updateSearchButton() {
 function updateMode() {
   const liveSearch = searchesLive();
   select("demo-controls").hidden = !demoMode.checked;
-  select("try-demo").hidden = liveSearch || demoMode.checked || form.hidden;
   select("region-field").hidden = !liveSearch;
   region.disabled = !liveSearch;
   updateBudgetCurrency();
@@ -2564,7 +2566,6 @@ function showReportBrief(brief, focus) {
   }));
   form.hidden = true;
   surprise.hidden = true;
-  select("try-demo").hidden = true;
   briefStatus.textContent = "";
   select("report-brief").hidden = false;
 }
@@ -2842,12 +2843,6 @@ searchMode.addEventListener("change", () => {
   }
   changeMode();
 });
-select("try-demo").addEventListener("click", () => {
-  demoMode.checked = true;
-  changeMode();
-  selectedScenario().focus();
-});
-
 demoOptions.addEventListener("change", () => {
   select("demo-link").hidden = true;
   select("demo-link-status").textContent = "";
