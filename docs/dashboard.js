@@ -266,7 +266,6 @@ function updateSearchButton() {
 function updateMode() {
   const liveSearch = searchesLive();
   select("demo-controls").hidden = !demoMode.checked;
-  select("try-demo").hidden = liveSearch || demoMode.checked || form.hidden;
   select("region-field").hidden = !liveSearch;
   region.disabled = !liveSearch;
   updateBudgetCurrency();
@@ -394,7 +393,6 @@ function showReportBrief(brief, focus) {
   }));
   form.hidden = true;
   surprise.hidden = true;
-  select("try-demo").hidden = true;
   briefStatus.textContent = "";
   select("report-brief").hidden = false;
 }
@@ -672,12 +670,6 @@ searchMode.addEventListener("change", () => {
   }
   changeMode();
 });
-select("try-demo").addEventListener("click", () => {
-  demoMode.checked = true;
-  changeMode();
-  selectedScenario().focus();
-});
-
 demoOptions.addEventListener("change", () => {
   select("demo-link").hidden = true;
   select("demo-link-status").textContent = "";
