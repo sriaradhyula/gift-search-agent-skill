@@ -130,6 +130,11 @@
               <div>
                 <h2 id="results-title" tabindex="-1">Gift shortlist</h2>
                 <p id="summary" aria-live="polite"></p>
+                <div id="feedback" role="group" aria-label="Rate search results" hidden>
+                  <span id="feedback-status" role="status"></span>
+                  <button type="button" class="secondary" aria-label="Helpful" title="Helpful">👍</button>
+                  <button type="button" class="secondary" aria-label="Not helpful" title="Not helpful">👎</button>
+                </div>
                 <p id="mode-description"></p>
               </div>
               <div class="results-actions">
@@ -283,18 +288,27 @@
   <dialog id="leaderboard" aria-labelledby="leaderboard-title">
     <form method="dialog"><button class="close-button" aria-label="Close leaderboard" autofocus>×</button></form>
     <h1 id="leaderboard-title">Gift Search leaderboard</h1>
-    <p>Each row represents one anonymous account in this environment. Totals include all saved searches, even unfinished ones.</p>
+    <p>Each saved search counts once, including resumed and unfinished searches. No gifts means a completed search with zero verified gifts.</p>
     <div class="leaderboard-controls">
       <span id="leaderboard-status" role="status"></span>
       <button class="secondary" type="button" id="refresh-leaderboard">Refresh</button>
     </div>
-    <div id="leaderboard-results" role="region" tabindex="0" aria-label="Anonymous rankings" hidden>
+    <div id="leaderboard-results" role="region" tabindex="0" aria-label="Searches and failures by user" hidden>
       <table>
         <caption class="sr-only">Accounts ranked by searches, then verified gifts found</caption>
-        <thead><tr><th scope="col">Rank</th><th scope="col">Searches</th><th scope="col">Verified gifts found</th></tr></thead>
+        <thead>
+          <tr>
+            <th scope="col">User</th><th scope="col">Searches</th><th scope="col">Verified gifts</th>
+            <th scope="col">Failed searches</th><th scope="col">Stopped</th><th scope="col">No gifts</th>
+            <th scope="col">Scout failures</th><th scope="col">Bedrock failures</th>
+            <th scope="col">Retailer failures</th><th scope="col">Reviewer failures</th>
+          </tr>
+        </thead>
         <tbody id="leaderboard-rows"></tbody>
+        <tfoot id="leaderboard-totals"></tfoot>
       </table>
     </div>
+    <p>Scout, Bedrock search, retailer and reviewer failures count individual events. They can include retries during successful searches.</p>
   </dialog>
   <dialog id="refine-dialog" aria-labelledby="refine-title">
     <form id="refine-form" autocomplete="off">

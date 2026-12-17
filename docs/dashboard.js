@@ -28,9 +28,9 @@ const dialog = select("gift-detail");
 const linkInspection = select("link-inspection");
 const refineDialog = select("refine-dialog");
 const refineForm = select("refine-form");
-const gridMount = document.querySelector('meta[name="gift-search-mount"]')?.content;
+const appMount = document.querySelector('meta[name="gift-search-mount"]')?.content;
 const wipedSessionKey = "gift-search-session-wiped";
-const liveApi = (path) => `${gridMount ?? "."}/api/${path}`;
+const liveApi = (path) => `${appMount ?? "."}/api/${path}`;
 const reportFragment = "#report=";
 const teamIntroduction = "";
 const regionCurrencies = { US: "USD", CA: "CAD", GB: "GBP", AU: "AUD", DE: "EUR", FR: "EUR", IN: "INR", JP: "JPY" };
@@ -361,10 +361,49 @@ function updateBudgetLimit() {
   budgetInput.readOnly = priceComparison.checked;
 }
 
-function showReport(nextReport, { runId, visible = true } = {}) {
+const feedback = select("feedback");
+const feedbackStatus = select("feedback-status");
+let ratingTarget;
+
+function showFeedback(runId, version) {
+  ratingTarget = runId && version ? { runId, version } : null;
+  feedback.hidden = !ratingTarget;
+  feedbackStatus.textContent = ratingTarget ? "Were these results helpful?" : "";
+  for (const [index, button] of feedback.querySelectorAll("button").entries()) {
+    button.disabled = false;
+    button.hidden = false;
+    button.onclick = () => submitFeedback(index === 0);
+  }
+}
+
+async function submitFeedback(helpful) {
+  const current = ratingTarget;
+  if (!current || running || current.runId !== displayedRunId) return;
+  const buttons = feedback.querySelectorAll("button");
+  for (const button of buttons) button.disabled = true;
+  feedbackStatus.textContent = "Sending…";
+  try {
+    const response = await fetch(liveApi("feedback"), {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...current, helpful }),
+    });
+    if (current !== ratingTarget) return;
+    if (!response.ok || !(await response.json()).saved) throw new Error();
+    if (current !== ratingTarget) return;
+    feedbackStatus.textContent = "Thanks for your feedback!";
+    for (const button of buttons) button.hidden = true;
+  } catch {
+    if (current !== ratingTarget) return;
+    feedbackStatus.textContent = "Couldn’t send feedback. Try again.";
+    for (const button of buttons) button.disabled = false;
+  }
+}
+
+function showReport(nextReport, { runId, feedbackVersion, visible = true } = {}) {
   report = nextReport;
   reportVisible = visible;
   displayedRunId = runId;
+  showFeedback(runId, feedbackVersion);
   sort.value = "recommended";
   render();
 }
@@ -403,7 +442,7 @@ function openReport(nextReport, saved) {
   showReportBrief(brief, saved?.refinementFocus);
   loadedRun = undefined;
   select("resume-run").hidden = true;
-  showReport(nextReport, { runId: saved?.id });
+  showReport(nextReport, { runId: saved?.id, feedbackVersion: saved?.feedbackVersion });
 }
 
 function showBriefForm() {
@@ -446,6 +485,7 @@ window.addEventListener("hashchange", () => {
 
 function setRunning(value) {
   running = value;
+  feedback.hidden = value || !ratingTarget;
   select("brief-fields").disabled = value;
   surprise.disabled = value;
   updateTeamActions();
@@ -569,7 +609,7 @@ async function followSavedRun(saved) {
   restoreTimeline(`Saved ${harness.label} run`, saved.events, harness);
   if (saved.status === "complete") finishTeam(saved.report.gifts.length);
   else stopTeam();
-  lastRun = { id: saved.id, events: saved.events, report: saved.report, harness, completed: saved.status === "complete" };
+  lastRun = { id: saved.id, feedbackVersion: saved.feedbackVersion, events: saved.events, report: saved.report, harness, completed: saved.status === "complete" };
   const summary = `${saved.completedTurns} ${saved.completedTurns === 1 ? "turn" : "turns"} saved.`;
   status.textContent = saved.status === "complete" ? summary : `Search ${saved.status}. ${summary} Continue from the last completed turn.`;
   select("additional-turns").value = "1";
@@ -625,7 +665,7 @@ form.addEventListener("submit", async (event) => {
 async function startSearch(body, saved) {
   const harness = selectedHarness(saved?.harness ?? body.harness);
   let runId = saved?.id;
-  let completed;
+  let completed, feedbackVersion;
   const events = saved?.events.slice(0, saved.committedEvents) ?? [];
   message();
   setRunning(true);
@@ -638,7 +678,10 @@ async function startSearch(body, saved) {
     });
     if (harnessMode && response.ok) {
       await consumeEvents(response, (event) => {
-        if (event.kind === "report") completed = validateReport(event.report);
+        if (event.kind === "report") {
+          completed = validateReport(event.report);
+          feedbackVersion = event.feedbackVersion;
+        }
         else if (event.kind === "run-started") {
           runId = event.id;
           if (event.attemptId) {
@@ -659,9 +702,9 @@ async function startSearch(body, saved) {
         showReportBrief(completed.brief, body.refinement.focus);
         select("additional-turns").value = "1";
       }
-      showReport(completed, { runId });
+      showReport(completed, { runId, feedbackVersion });
       finishTeam(completed.gifts.length);
-      if (events.length) lastRun = { id: runId, events, report: completed, harness, completed: true };
+      if (events.length) lastRun = { id: runId, feedbackVersion, events, report: completed, harness, completed: true };
     } else {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Live search could not finish.");
@@ -706,7 +749,7 @@ select("replay-run").addEventListener("click", async () => {
   try {
     const { id, events, report, harness, completed } = lastRun;
     await replayTimeline(events, `Replay · ${harness.label}`, report.gifts.length, { consoleLabel: `${harness.label} console`, completed });
-    showReport(report, { runId: id });
+    showReport(report, { runId: id, feedbackVersion: lastRun.feedbackVersion });
   } finally {
     setRunning(false);
   }
@@ -754,7 +797,7 @@ const copyDemoLink = select("copy-demo-link");
 copyDemoLink.hidden = location.protocol === "file:";
 copyDemoLink.addEventListener("click", async () => {
   const url = new URL(location.href);
-  if (gridMount) url.pathname = gridMount;
+  if (appMount) url.pathname = appMount;
   url.search = "";
   url.hash = "";
   url.searchParams.set("demo", selectedScenario().value);
@@ -952,11 +995,27 @@ function enableLeaderboard() {
   const status = select("leaderboard-status");
   const results = select("leaderboard-results");
   const body = select("leaderboard-rows");
+  const footer = select("leaderboard-totals");
+  const columns = ["searches", "gifts", "failed", "stopped", "empty", "scoutFailures", "webFailures", "retailerFailures", "reviewFailures"];
+  function renderRow(name, values) {
+    const tr = element("tr");
+    const user = element("th", "", name);
+    user.scope = "row";
+    tr.append(user);
+    for (const field of columns) {
+      const value = values[field];
+      const cell = element("td", "", value.toLocaleString());
+      if (value && (field === "failed" || field.endsWith("Failures"))) cell.className = "failure-count";
+      tr.append(cell);
+    }
+    return tr;
+  }
   let pending;
   function clear() {
     pending?.abort();
     results.hidden = true;
     body.replaceChildren();
+    footer.replaceChildren();
     status.textContent = "";
   }
   async function load() {
@@ -981,20 +1040,19 @@ function enableLeaderboard() {
         status.textContent = `No saved searches as of ${updated}.`;
         return;
       }
-      let searches = 0;
-      let gifts = 0;
-      const entries = rows.map((row, index) => {
-        searches += row.searches;
-        gifts += row.gifts;
-        const tr = element("tr");
-        const rank = element("th", "", String(index + 1));
-        rank.scope = "row";
-        tr.append(rank, element("td", "", row.searches.toLocaleString()), element("td", "", row.gifts.toLocaleString()));
-        return tr;
+      const totals = Object.fromEntries(columns.map((field) => [field, 0]));
+      const entries = rows.map((row) => {
+        for (const field of columns) {
+          if (!Number.isSafeInteger(row[field]) || row[field] < 0) throw new Error("Invalid count");
+          totals[field] += row[field];
+        }
+        return renderRow(row.name, row);
       });
       body.replaceChildren(...entries);
+      footer.replaceChildren(renderRow("Total", totals));
       results.hidden = false;
-      status.textContent = `${searches.toLocaleString()} searches · ${gifts.toLocaleString()} verified gifts · Updated ${updated}`;
+      const count = (value, label) => `${value.toLocaleString()} ${label}${value === 1 ? "" : label === "search" ? "es" : "s"}`;
+      status.textContent = `${count(rows.length, "user")} · ${count(totals.searches, "search")} · ${count(totals.gifts, "verified gift")} · Updated ${updated}`;
     } catch {
       if (!controller.signal.aborted) status.textContent = "Could not load saved searches. Try Refresh.";
     } finally {
@@ -1013,14 +1071,14 @@ function enableLeaderboard() {
 
 async function checkLiveAvailability() {
   // A static site can omit this endpoint. An HTML fallback also leaves the demo available.
-  if (!gridMount && !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) return;
+  if (!appMount && !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) return;
   try {
     const response = await fetch(liveApi("config"));
     if (!response.ok || !response.headers.get("Content-Type")?.includes("application/json")) return;
     const config = await response.json();
     liveReady = config.live === true;
-    if (gridMount && liveReady && config.leaderboard === true) enableLeaderboard();
-    wipeEnabled = Boolean(gridMount) && liveReady && config.sessionWipe === true;
+    if (appMount && liveReady && config.leaderboard === true) enableLeaderboard();
+    wipeEnabled = Boolean(appMount) && liveReady && config.sessionWipe === true;
     if (config.claude === true) {
       harnessMode = true;
       const available = config.harnesses ?? [{ id: "claude", label: "Claude Code", available: true }];
@@ -1043,7 +1101,7 @@ async function checkLiveAvailability() {
       });
       historyEnabled = config.history === true;
       retailerThumbnails = config.retailerThumbnails === true;
-      if (gridMount && historyEnabled) select("search-history").open = true;
+      if (appMount && historyEnabled) select("search-history").open = true;
       void refreshHistory();
     }
   } catch {
@@ -1055,12 +1113,7 @@ updateRecipient();
 updateInterestSuggestions();
 render();
 openInitialReport();
-if (gridMount) {
-  const guide = select("skill-guide");
-  const guideUrl = new URL(guide.href);
-  if (location.hostname === "grid.outshift.io") guideUrl.searchParams.set("from", "grid");
-  else if (location.hostname === "grid.preview.outshift.io") guideUrl.searchParams.set("from", "grid-preview");
-  guide.href = guideUrl.href;
+if (appMount) {
   form.autocomplete = "off";
   select("claude-chat").autocomplete = "off";
   try {

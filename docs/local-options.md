@@ -40,6 +40,14 @@ For the separate OpenAI mode, install dependencies with `npm ci`, set `OPENAI_AP
 
 ## Publish or develop
 
-The `docs/` directory can be published with [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site). Offline demos run in the browser. Live searches, chat, and history use a server. See the [Grid deployment guide](../deploy/grid/README.md) for hosted deployment.
+The `docs/` directory can be published with [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site). Offline demos run in the browser. Live searches, chat, and history use a server. See the [hosted deployment guide](../deploy/hosted/README.md) for hosted deployment.
 
 After editing the dashboard, run `npm run build:dashboard` to update the HTML bundled with the skill.
+
+## Optional Langfuse tracing
+
+Tracing is off by default. To opt in, set `GIFT_SEARCH_TRACING=1` and supply your own `LANGFUSE_HOST` (HTTPS), `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` to the process through a secret manager. Optionally set `GIFT_SEARCH_ENVIRONMENT`. No endpoint or keys are bundled. Keep credentials out of reports, browser code and version control.
+
+- The installed skill's dashboard helper records one report handoff with a verified gift count. It cannot measure earlier work inside your assistant.
+- The live harness server records each search attempt, including stops and failures. New completed runs show **Were these results helpful?** with two buttons. Each attempt has one rating ID. A later vote updates it.
+- The exporter sends random identifiers, timing, outcome and counts. It omits names, accounts, prompts, URLs, gift details and chat. Demos and shared or exported HTML have no feedback endpoint. A session wipe does not remove already exported telemetry.

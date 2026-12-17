@@ -474,16 +474,26 @@ dialog p:not(.card-category) { margin-top: 10px; line-height: 1.5; }
 #link-inspection-host { font-weight: 740; }
 #link-inspection-url { display: block; margin-top: 5px; padding: 9px; border-radius: 6px; background: var(--wash); overflow-wrap: anywhere; }
 .close-button { position: absolute; top: 12px; right: 12px; width: 32px; height: 32px; border: 0; border-radius: 50%; background: var(--wash); color: var(--ink); font-size: 1.3rem; }
-#leaderboard { width: min(600px, calc(100% - 24px)); padding: clamp(16px, 4vw, 28px); overscroll-behavior: contain; }
+#leaderboard { width: min(1160px, calc(100% - 24px)); padding: clamp(16px, 4vw, 28px); overscroll-behavior: contain; }
 #leaderboard::backdrop { overflow: hidden; overscroll-behavior: contain; }
 #leaderboard-title { font-size: 1.85rem; letter-spacing: -.04em; padding-right: 32px; }
 #leaderboard p, #leaderboard-status { color: var(--muted); font-size: .88rem; line-height: 1.5; }
 .leaderboard-controls { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-block: 16px; }
-#leaderboard-results { max-block-size: 50dvh; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
-#leaderboard table { inline-size: 100%; border-spacing: 0; font-size: .9rem; font-variant-numeric: tabular-nums; }
-#leaderboard :is(th, td) { padding: 10px clamp(6px, 2vw, 14px); text-align: end; }
-#leaderboard :is(th, td):first-child { text-align: start; }
-#leaderboard thead th { position: sticky; inset-block-start: 0; background: var(--wash); color: var(--green); }
+#leaderboard-results { max-block-size: 55dvh; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+#leaderboard table { inline-size: 100%; min-inline-size: 880px; border-spacing: 0; font-size: .9rem; font-variant-numeric: tabular-nums; }
+#leaderboard :is(th, td) { padding: 11px 9px; text-align: end; overflow-wrap: normal; }
+#leaderboard tr > :first-child {
+  position: sticky; inset-inline-start: 0; text-align: start; background: var(--paper);
+  min-inline-size: 9rem; inline-size: clamp(9rem, 17vw, 14rem); overflow-wrap: anywhere;
+  border-inline-end: 1px solid var(--line);
+}
+#leaderboard :is(thead, tfoot) tr > * {
+  position: sticky; z-index: 1; background: var(--wash); color: var(--green); font-weight: 700;
+}
+#leaderboard :is(thead, tfoot) tr > :first-child { z-index: 2; }
+#leaderboard thead th { inset-block-start: 0; }
+#leaderboard tfoot tr > * { inset-block-end: 0; }
+#leaderboard tbody .failure-count { color: light-dark(#9b3618, #ffbd9e); font-weight: 700; }
 #leaderboard tbody tr + tr > * { border-top: 1px solid var(--line); }
 #share-dialog { width: min(540px, calc(100% - 32px)); }
 #refine-dialog { width: min(520px, calc(100% - 32px)); }
@@ -593,6 +603,10 @@ dialog p:not(.card-category) { margin-top: 10px; line-height: 1.5; }
   .holiday-dashboard .inspect-card-link { min-inline-size: 44px; }
   .holiday-dashboard .budget-input input { min-block-size: 42px; }
 }
+
+#feedback:not([hidden]) { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; margin-top: .65rem; }
+#feedback-status { font-size: .87rem; margin-right: .3rem; }
+#feedback button { min-width: 44px; min-height: 44px; padding: .25rem; font-size: 1.12rem; }
 </style>
 </head>
 <body class="holiday-dashboard">
@@ -716,6 +730,11 @@ dialog p:not(.card-category) { margin-top: 10px; line-height: 1.5; }
               <div>
                 <h2 id="results-title" tabindex="-1">Gift shortlist</h2>
                 <p id="summary" aria-live="polite"></p>
+                <div id="feedback" role="group" aria-label="Rate search results" hidden>
+                  <span id="feedback-status" role="status"></span>
+                  <button type="button" class="secondary" aria-label="Helpful" title="Helpful">👍</button>
+                  <button type="button" class="secondary" aria-label="Not helpful" title="Not helpful">👎</button>
+                </div>
                 <p id="mode-description"></p>
               </div>
               <div class="results-actions">
@@ -869,18 +888,27 @@ dialog p:not(.card-category) { margin-top: 10px; line-height: 1.5; }
   <dialog id="leaderboard" aria-labelledby="leaderboard-title">
     <form method="dialog"><button class="close-button" aria-label="Close leaderboard" autofocus>×</button></form>
     <h1 id="leaderboard-title">Gift Search leaderboard</h1>
-    <p>Each row represents one anonymous account in this environment. Totals include all saved searches, even unfinished ones.</p>
+    <p>Each saved search counts once, including resumed and unfinished searches. No gifts means a completed search with zero verified gifts.</p>
     <div class="leaderboard-controls">
       <span id="leaderboard-status" role="status"></span>
       <button class="secondary" type="button" id="refresh-leaderboard">Refresh</button>
     </div>
-    <div id="leaderboard-results" role="region" tabindex="0" aria-label="Anonymous rankings" hidden>
+    <div id="leaderboard-results" role="region" tabindex="0" aria-label="Searches and failures by user" hidden>
       <table>
         <caption class="sr-only">Accounts ranked by searches, then verified gifts found</caption>
-        <thead><tr><th scope="col">Rank</th><th scope="col">Searches</th><th scope="col">Verified gifts found</th></tr></thead>
+        <thead>
+          <tr>
+            <th scope="col">User</th><th scope="col">Searches</th><th scope="col">Verified gifts</th>
+            <th scope="col">Failed searches</th><th scope="col">Stopped</th><th scope="col">No gifts</th>
+            <th scope="col">Scout failures</th><th scope="col">Bedrock failures</th>
+            <th scope="col">Retailer failures</th><th scope="col">Reviewer failures</th>
+          </tr>
+        </thead>
         <tbody id="leaderboard-rows"></tbody>
+        <tfoot id="leaderboard-totals"></tfoot>
       </table>
     </div>
+    <p>Scout, Bedrock search, retailer and reviewer failures count individual events. They can include retries during successful searches.</p>
   </dialog>
   <dialog id="refine-dialog" aria-labelledby="refine-title">
     <form id="refine-form" autocomplete="off">
@@ -2229,9 +2257,9 @@ const dialog = select("gift-detail");
 const linkInspection = select("link-inspection");
 const refineDialog = select("refine-dialog");
 const refineForm = select("refine-form");
-const gridMount = document.querySelector('meta[name="gift-search-mount"]')?.content;
+const appMount = document.querySelector('meta[name="gift-search-mount"]')?.content;
 const wipedSessionKey = "gift-search-session-wiped";
-const liveApi = (path) => `${gridMount ?? "."}/api/${path}`;
+const liveApi = (path) => `${appMount ?? "."}/api/${path}`;
 const reportFragment = "#report=";
 const teamIntroduction = "";
 const regionCurrencies = { US: "USD", CA: "CAD", GB: "GBP", AU: "AUD", DE: "EUR", FR: "EUR", IN: "INR", JP: "JPY" };
@@ -2562,10 +2590,49 @@ function updateBudgetLimit() {
   budgetInput.readOnly = priceComparison.checked;
 }
 
-function showReport(nextReport, { runId, visible = true } = {}) {
+const feedback = select("feedback");
+const feedbackStatus = select("feedback-status");
+let ratingTarget;
+
+function showFeedback(runId, version) {
+  ratingTarget = runId && version ? { runId, version } : null;
+  feedback.hidden = !ratingTarget;
+  feedbackStatus.textContent = ratingTarget ? "Were these results helpful?" : "";
+  for (const [index, button] of feedback.querySelectorAll("button").entries()) {
+    button.disabled = false;
+    button.hidden = false;
+    button.onclick = () => submitFeedback(index === 0);
+  }
+}
+
+async function submitFeedback(helpful) {
+  const current = ratingTarget;
+  if (!current || running || current.runId !== displayedRunId) return;
+  const buttons = feedback.querySelectorAll("button");
+  for (const button of buttons) button.disabled = true;
+  feedbackStatus.textContent = "Sending…";
+  try {
+    const response = await fetch(liveApi("feedback"), {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...current, helpful }),
+    });
+    if (current !== ratingTarget) return;
+    if (!response.ok || !(await response.json()).saved) throw new Error();
+    if (current !== ratingTarget) return;
+    feedbackStatus.textContent = "Thanks for your feedback!";
+    for (const button of buttons) button.hidden = true;
+  } catch {
+    if (current !== ratingTarget) return;
+    feedbackStatus.textContent = "Couldn’t send feedback. Try again.";
+    for (const button of buttons) button.disabled = false;
+  }
+}
+
+function showReport(nextReport, { runId, feedbackVersion, visible = true } = {}) {
   report = nextReport;
   reportVisible = visible;
   displayedRunId = runId;
+  showFeedback(runId, feedbackVersion);
   sort.value = "recommended";
   render();
 }
@@ -2604,7 +2671,7 @@ function openReport(nextReport, saved) {
   showReportBrief(brief, saved?.refinementFocus);
   loadedRun = undefined;
   select("resume-run").hidden = true;
-  showReport(nextReport, { runId: saved?.id });
+  showReport(nextReport, { runId: saved?.id, feedbackVersion: saved?.feedbackVersion });
 }
 
 function showBriefForm() {
@@ -2647,6 +2714,7 @@ window.addEventListener("hashchange", () => {
 
 function setRunning(value) {
   running = value;
+  feedback.hidden = value || !ratingTarget;
   select("brief-fields").disabled = value;
   surprise.disabled = value;
   updateTeamActions();
@@ -2770,7 +2838,7 @@ async function followSavedRun(saved) {
   restoreTimeline(`Saved ${harness.label} run`, saved.events, harness);
   if (saved.status === "complete") finishTeam(saved.report.gifts.length);
   else stopTeam();
-  lastRun = { id: saved.id, events: saved.events, report: saved.report, harness, completed: saved.status === "complete" };
+  lastRun = { id: saved.id, feedbackVersion: saved.feedbackVersion, events: saved.events, report: saved.report, harness, completed: saved.status === "complete" };
   const summary = `${saved.completedTurns} ${saved.completedTurns === 1 ? "turn" : "turns"} saved.`;
   status.textContent = saved.status === "complete" ? summary : `Search ${saved.status}. ${summary} Continue from the last completed turn.`;
   select("additional-turns").value = "1";
@@ -2826,7 +2894,7 @@ form.addEventListener("submit", async (event) => {
 async function startSearch(body, saved) {
   const harness = selectedHarness(saved?.harness ?? body.harness);
   let runId = saved?.id;
-  let completed;
+  let completed, feedbackVersion;
   const events = saved?.events.slice(0, saved.committedEvents) ?? [];
   message();
   setRunning(true);
@@ -2839,7 +2907,10 @@ async function startSearch(body, saved) {
     });
     if (harnessMode && response.ok) {
       await consumeEvents(response, (event) => {
-        if (event.kind === "report") completed = validateReport(event.report);
+        if (event.kind === "report") {
+          completed = validateReport(event.report);
+          feedbackVersion = event.feedbackVersion;
+        }
         else if (event.kind === "run-started") {
           runId = event.id;
           if (event.attemptId) {
@@ -2860,9 +2931,9 @@ async function startSearch(body, saved) {
         showReportBrief(completed.brief, body.refinement.focus);
         select("additional-turns").value = "1";
       }
-      showReport(completed, { runId });
+      showReport(completed, { runId, feedbackVersion });
       finishTeam(completed.gifts.length);
-      if (events.length) lastRun = { id: runId, events, report: completed, harness, completed: true };
+      if (events.length) lastRun = { id: runId, feedbackVersion, events, report: completed, harness, completed: true };
     } else {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Live search could not finish.");
@@ -2907,7 +2978,7 @@ select("replay-run").addEventListener("click", async () => {
   try {
     const { id, events, report, harness, completed } = lastRun;
     await replayTimeline(events, `Replay · ${harness.label}`, report.gifts.length, { consoleLabel: `${harness.label} console`, completed });
-    showReport(report, { runId: id });
+    showReport(report, { runId: id, feedbackVersion: lastRun.feedbackVersion });
   } finally {
     setRunning(false);
   }
@@ -2955,7 +3026,7 @@ const copyDemoLink = select("copy-demo-link");
 copyDemoLink.hidden = location.protocol === "file:";
 copyDemoLink.addEventListener("click", async () => {
   const url = new URL(location.href);
-  if (gridMount) url.pathname = gridMount;
+  if (appMount) url.pathname = appMount;
   url.search = "";
   url.hash = "";
   url.searchParams.set("demo", selectedScenario().value);
@@ -3153,11 +3224,27 @@ function enableLeaderboard() {
   const status = select("leaderboard-status");
   const results = select("leaderboard-results");
   const body = select("leaderboard-rows");
+  const footer = select("leaderboard-totals");
+  const columns = ["searches", "gifts", "failed", "stopped", "empty", "scoutFailures", "webFailures", "retailerFailures", "reviewFailures"];
+  function renderRow(name, values) {
+    const tr = element("tr");
+    const user = element("th", "", name);
+    user.scope = "row";
+    tr.append(user);
+    for (const field of columns) {
+      const value = values[field];
+      const cell = element("td", "", value.toLocaleString());
+      if (value && (field === "failed" || field.endsWith("Failures"))) cell.className = "failure-count";
+      tr.append(cell);
+    }
+    return tr;
+  }
   let pending;
   function clear() {
     pending?.abort();
     results.hidden = true;
     body.replaceChildren();
+    footer.replaceChildren();
     status.textContent = "";
   }
   async function load() {
@@ -3182,20 +3269,19 @@ function enableLeaderboard() {
         status.textContent = `No saved searches as of ${updated}.`;
         return;
       }
-      let searches = 0;
-      let gifts = 0;
-      const entries = rows.map((row, index) => {
-        searches += row.searches;
-        gifts += row.gifts;
-        const tr = element("tr");
-        const rank = element("th", "", String(index + 1));
-        rank.scope = "row";
-        tr.append(rank, element("td", "", row.searches.toLocaleString()), element("td", "", row.gifts.toLocaleString()));
-        return tr;
+      const totals = Object.fromEntries(columns.map((field) => [field, 0]));
+      const entries = rows.map((row) => {
+        for (const field of columns) {
+          if (!Number.isSafeInteger(row[field]) || row[field] < 0) throw new Error("Invalid count");
+          totals[field] += row[field];
+        }
+        return renderRow(row.name, row);
       });
       body.replaceChildren(...entries);
+      footer.replaceChildren(renderRow("Total", totals));
       results.hidden = false;
-      status.textContent = `${searches.toLocaleString()} searches · ${gifts.toLocaleString()} verified gifts · Updated ${updated}`;
+      const count = (value, label) => `${value.toLocaleString()} ${label}${value === 1 ? "" : label === "search" ? "es" : "s"}`;
+      status.textContent = `${count(rows.length, "user")} · ${count(totals.searches, "search")} · ${count(totals.gifts, "verified gift")} · Updated ${updated}`;
     } catch {
       if (!controller.signal.aborted) status.textContent = "Could not load saved searches. Try Refresh.";
     } finally {
@@ -3214,14 +3300,14 @@ function enableLeaderboard() {
 
 async function checkLiveAvailability() {
   // A static site can omit this endpoint. An HTML fallback also leaves the demo available.
-  if (!gridMount && !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) return;
+  if (!appMount && !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) return;
   try {
     const response = await fetch(liveApi("config"));
     if (!response.ok || !response.headers.get("Content-Type")?.includes("application/json")) return;
     const config = await response.json();
     liveReady = config.live === true;
-    if (gridMount && liveReady && config.leaderboard === true) enableLeaderboard();
-    wipeEnabled = Boolean(gridMount) && liveReady && config.sessionWipe === true;
+    if (appMount && liveReady && config.leaderboard === true) enableLeaderboard();
+    wipeEnabled = Boolean(appMount) && liveReady && config.sessionWipe === true;
     if (config.claude === true) {
       harnessMode = true;
       const available = config.harnesses ?? [{ id: "claude", label: "Claude Code", available: true }];
@@ -3244,7 +3330,7 @@ async function checkLiveAvailability() {
       });
       historyEnabled = config.history === true;
       retailerThumbnails = config.retailerThumbnails === true;
-      if (gridMount && historyEnabled) select("search-history").open = true;
+      if (appMount && historyEnabled) select("search-history").open = true;
       void refreshHistory();
     }
   } catch {
@@ -3256,12 +3342,7 @@ updateRecipient();
 updateInterestSuggestions();
 render();
 openInitialReport();
-if (gridMount) {
-  const guide = select("skill-guide");
-  const guideUrl = new URL(guide.href);
-  if (location.hostname === "grid.outshift.io") guideUrl.searchParams.set("from", "grid");
-  else if (location.hostname === "grid.preview.outshift.io") guideUrl.searchParams.set("from", "grid-preview");
-  guide.href = guideUrl.href;
+if (appMount) {
   form.autocomplete = "off";
   select("claude-chat").autocomplete = "off";
   try {

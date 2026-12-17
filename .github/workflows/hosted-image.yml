@@ -1,11 +1,11 @@
-name: Gift Search Grid image
+name: Gift Search hosted image
 
 on:
   push:
-    branches: [main, 'codex/grid-gift-search*']
-    paths: [.github/workflows/grid-image.yml, deploy/grid/**, docs/**, server/**, skills/**, package*.json, LICENSE, NOTICE]
+    branches: [main, 'codex/gift-search-usage-feedback']
+    paths: [.github/workflows/hosted-image.yml, deploy/hosted/**, docs/**, server/**, skills/**, package*.json, LICENSE, NOTICE]
   pull_request:
-    paths: [.github/workflows/grid-image.yml, deploy/grid/**, docs/**, server/**, skills/**, package*.json, LICENSE, NOTICE]
+    paths: [.github/workflows/hosted-image.yml, deploy/hosted/**, docs/**, server/**, skills/**, package*.json, LICENSE, NOTICE]
   workflow_dispatch:
 
 permissions:
@@ -19,9 +19,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-      - run: npm ci --prefix deploy/grid --ignore-scripts
+      - run: npm ci --prefix deploy/hosted --ignore-scripts
       - run: npm ci --ignore-scripts
-      - run: node --test deploy/grid/server.test.js
+      - run: node --test deploy/hosted/server.test.js
       - run: npm run build:dashboard && git diff --exit-code
   publish:
     if: github.event_name != 'pull_request'
@@ -42,7 +42,7 @@ jobs:
         id: image
         with:
           context: .
-          file: deploy/grid/Dockerfile
+          file: deploy/hosted/Dockerfile
           platforms: linux/amd64
           push: true
           tags: ghcr.io/${{ github.repository }}:sha-${{ github.sha }}
@@ -59,13 +59,13 @@ jobs:
           cat image.txt >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: gift-search-grid-image
+          name: gift-search-hosted-image
           path: image.txt
       - uses: docker/build-push-action@v6
         id: worker
         with:
           context: .
-          file: deploy/grid/worker.Dockerfile
+          file: deploy/hosted/worker.Dockerfile
           platforms: linux/amd64
           push: true
           tags: ghcr.io/${{ github.repository }}:worker-sha-${{ github.sha }}
@@ -82,5 +82,5 @@ jobs:
           cat worker-image.txt >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
-          name: gift-search-grid-worker-image
+          name: gift-search-hosted-worker-image
           path: worker-image.txt

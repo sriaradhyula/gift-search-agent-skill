@@ -7,14 +7,14 @@ import { createInterface } from "node:readline";
 import { productUrl } from "../skills/gift-search/scripts/report.mjs";
 import { discoverShopping } from "../skills/gift-search/scripts/shopping.mjs";
 import { runGiftTeam } from "./gift-team.js";
-import { allGridUsers, gridStorageKey } from "./grid-session.js";
+import { allHostedUsers, hostedStorageKey } from "./hosted-session.js";
 import { listingKey, liveReport } from "./search.js";
 import { claudeUsesLiteLLM, harnessCommand, harnessEnvironment, harnesses } from "./harnesses.js";
 import { collectRetailerEvidence, usesAgentCoreSearch } from "./retailer-evidence.js";
 
 const skillPath = new URL("../skills/gift-search/SKILL.md", import.meta.url);
 const sessionDir = process.env.GIFT_SESSION_DIR?.trim();
-export const managedSessionFiles = Boolean(gridStorageKey && sessionDir);
+export const managedSessionFiles = Boolean(hostedStorageKey && sessionDir);
 
 async function createWorkspace(prefix, account) {
   if (!account) return mkdtemp(join(tmpdir(), prefix));
@@ -41,8 +41,8 @@ const maxBudgetUsd = budgetSetting ? Number(budgetSetting) : undefined;
 if (maxBudgetUsd !== undefined && (!Number.isFinite(maxBudgetUsd) || maxBudgetUsd <= 0)) {
   throw new Error("GIFT_CLAUDE_SESSION_BUDGET_USD must be a positive dollar amount.");
 }
-if (allGridUsers && (!claudeUsesLiteLLM || !(maxBudgetUsd > 0 && maxBudgetUsd <= 1))) {
-  throw new Error("Shared Grid live search requires LiteLLM and a Claude session budget of at most $1.");
+if (allHostedUsers && (!claudeUsesLiteLLM || !(maxBudgetUsd > 0 && maxBudgetUsd <= 1))) {
+  throw new Error("Shared hosted live search requires LiteLLM and a Claude session budget of at most $1.");
 }
 
 function hasNativeWebTools(harness) {
