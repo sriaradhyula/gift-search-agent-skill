@@ -952,11 +952,27 @@ function enableLeaderboard() {
   const status = select("leaderboard-status");
   const results = select("leaderboard-results");
   const body = select("leaderboard-rows");
+  const footer = select("leaderboard-totals");
+  const columns = ["searches", "gifts", "failed", "stopped", "empty", "scoutFailures", "webFailures", "retailerFailures", "reviewFailures"];
+  function renderRow(name, values) {
+    const tr = element("tr");
+    const user = element("th", "", name);
+    user.scope = "row";
+    tr.append(user);
+    for (const field of columns) {
+      const value = values[field];
+      const cell = element("td", "", value.toLocaleString());
+      if (value && (field === "failed" || field.endsWith("Failures"))) cell.className = "failure-count";
+      tr.append(cell);
+    }
+    return tr;
+  }
   let pending;
   function clear() {
     pending?.abort();
     results.hidden = true;
     body.replaceChildren();
+    footer.replaceChildren();
     status.textContent = "";
   }
   async function load() {
@@ -981,20 +997,19 @@ function enableLeaderboard() {
         status.textContent = `No saved searches as of ${updated}.`;
         return;
       }
-      let searches = 0;
-      let gifts = 0;
-      const entries = rows.map((row, index) => {
-        searches += row.searches;
-        gifts += row.gifts;
-        const tr = element("tr");
-        const rank = element("th", "", String(index + 1));
-        rank.scope = "row";
-        tr.append(rank, element("td", "", row.searches.toLocaleString()), element("td", "", row.gifts.toLocaleString()));
-        return tr;
+      const totals = Object.fromEntries(columns.map((field) => [field, 0]));
+      const entries = rows.map((row) => {
+        for (const field of columns) {
+          if (!Number.isSafeInteger(row[field]) || row[field] < 0) throw new Error("Invalid count");
+          totals[field] += row[field];
+        }
+        return renderRow(row.name, row);
       });
       body.replaceChildren(...entries);
+      footer.replaceChildren(renderRow("Total", totals));
       results.hidden = false;
-      status.textContent = `${searches.toLocaleString()} searches · ${gifts.toLocaleString()} verified gifts · Updated ${updated}`;
+      const count = (value, label) => `${value.toLocaleString()} ${label}${value === 1 ? "" : label === "search" ? "es" : "s"}`;
+      status.textContent = `${count(rows.length, "user")} · ${count(totals.searches, "search")} · ${count(totals.gifts, "verified gift")} · Updated ${updated}`;
     } catch {
       if (!controller.signal.aborted) status.textContent = "Could not load saved searches. Try Refresh.";
     } finally {

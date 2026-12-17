@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import { jwtVerify } from "jose";
 import { readDashboardAsset } from "../../server/dashboard-assets.js";
-import { allGridUsers, gridAccountKey, gridSubject as liveSubject } from "../../server/grid-session.js";
+import { allGridUsers, gridAccountKey, gridDisplayName, gridSubject as liveSubject } from "../../server/grid-session.js";
 import { forwardLiveRequest, isLiveRoute, replyJson } from "./live-proxy.js";
 import registration from "./registration.json" with { type: "json" };
 
@@ -68,7 +68,11 @@ const server = createServer(async (request, response) => {
     if (request.method === "POST" && (request.headers.origin !== browserOrigin || request.headers["sec-fetch-site"] === "cross-site")) {
       return replyJson(response, 403, { error: "Open Gift Search in Grid to start a live run." });
     }
-    return forwardLiveRequest(request, response, workerOrigin, { token: workerToken, path, gridAccount: gridAccountKey(identity.sub), admin });
+    const name = path === "/api/search" && adminEmail ? gridDisplayName(identity.name) : "";
+    return forwardLiveRequest(request, response, workerOrigin, {
+      token: workerToken, path, gridAccount: gridAccountKey(identity.sub), admin,
+      encodedName: name && Buffer.from(name).toString("base64url"),
+    });
   }
 
   try {

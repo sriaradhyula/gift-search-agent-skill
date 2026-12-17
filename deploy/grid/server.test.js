@@ -207,8 +207,8 @@ async function gridRuntime(t, env = {}) {
     exited.then(([code]) => assert.fail(`Grid runtime exited with status ${code}`)),
   ]);
 
-  function token({ app = "gift-search", scopes = ["gift-search:read"], expiry = "5m", subject = "fixture-user", email } = {}) {
-    return new SignJWT({ app_id: app, scp: scopes, email })
+  function token({ app = "gift-search", scopes = ["gift-search:read"], expiry = "5m", subject = "fixture-user", email, name } = {}) {
+    return new SignJWT({ app_id: app, scp: scopes, email, name })
       .setProtectedHeader({ alg: "HS256" })
       .setIssuer(issuer)
       .setAudience("agentic-app:gift-search")
@@ -365,8 +365,10 @@ test("Grid streams a live run through the relay only for the paired account", { 
 
 test("Shared Grid runtime derives the worker account from the signed token", { timeout: 10_000 }, async (t) => {
   const accounts = [];
+  const names = [];
   const worker = createHttpServer((request, response) => {
     accounts.push(request.headers["x-gift-grid-account"]);
+    names.push(Buffer.from(request.headers["x-gift-grid-name"] ?? "", "base64url").toString());
     request.resume();
     response.writeHead(200, { "Content-Type": "application/json" });
     response.end('{"live":true}');
@@ -376,22 +378,28 @@ test("Shared Grid runtime derives the worker account from the signed token", { t
   t.after(() => new Promise((done) => worker.close(done)));
   const origin = "https://grid.example.test";
   const { request, token } = await gridRuntime(t, {
-    GIFT_GRID_ALLOW_ALL_USERS: "1", GIFT_GRID_LIVE_SUBJECT: "fixture-user",
+    GIFT_GRID_ADMIN_EMAIL: "owner@example.test", GIFT_GRID_ALLOW_ALL_USERS: "1", GIFT_GRID_LIVE_SUBJECT: "fixture-user",
     GIFT_GRID_LIVE_TOKEN: randomBytes(32).toString("hex"),
     GIFT_GRID_LIVE_WORKER: `http://127.0.0.1:${worker.address().port}`, GIFT_GRID_BROWSER_ORIGIN: origin,
   });
   const reader = await token({ subject: "other-user" });
-  const runner = await token({ subject: "other-user", scopes: ["gift-search:live"] });
-  const post = { headers: { origin, "content-type": "application/json", "x-gift-grid-account": accountKey("fixture-user") }, body: "{}" };
+  const runner = await token({ subject: "other-user", name: "Tést User", scopes: ["gift-search:live"] });
+  const post = { headers: { origin, "x-gift-grid-name": Buffer.from("Spoof").toString("base64url"), "content-type": "application/json", "x-gift-grid-account": accountKey("fixture-user") }, body: "{}" };
   assert.deepEqual(await (await request("/api/config", reader)).json(), { live: true });
   assert.equal((await request("/api/search", undefined, "POST", post)).status, 401);
   assert.equal((await request("/api/search", reader, "POST", post)).status, 403);
   assert.equal((await request("/api/search", runner, "POST", post)).status, 200);
   assert.equal((await request("/api/runs", await token())).status, 200);
-  assert.deepEqual(accounts, [accountKey("other-user"), accountKey("other-user"), accountKey("fixture-user")]);
+  assert.deepEqual(names, ["", "Tést User", ""]);
+  for (const name of ["example@example.test", "control\ncharacter", undefined, 123]) {
+    const credential = await token({ subject: "other-user", name, scopes: ["gift-search:live"] });
+    assert.equal((await request("/api/search", credential, "POST", post)).status, 200);
+    assert.equal(names.at(-1), "");
+  }
+  assert.deepEqual(accounts.slice(0, 3), [accountKey("other-user"), accountKey("other-user"), accountKey("fixture-user")]);
 });
 
-test("Grid leaderboard authorizes the signed owner through the relay and returns counts only", { timeout: 15000 }, async (t) => {
+test("Grid leaderboard authorizes the signed owner through the relay and returns only names and counters", { timeout: 15000 }, async (t) => {
   const root = await mkdtemp(join(tmpdir(), "gift-leaderboard-"));
   const history = join(root, "history");
   const email = "owner@example.test";
@@ -458,24 +466,40 @@ test("Grid leaderboard authorizes the signed owner through the relay and returns
   assert.equal((await (await request("/api/config", owner)).json()).leaderboard, true);
   assert.deepEqual((await (await request(path, owner)).json()).rows, []);
   const records = [
-    ["fixture-user", 1, 0], ["other", 2, 1], ["other", 3, 0], ["fixture-user", 1, 3],
+    ["fixture-user", 1, 0], ["other", 2, 1], ["other", 3, 0], ["other", 4, 0], ["fixture-user", 1, 3],
   ];
   for (const [subject, number, gifts] of records) {
     const dir = join(history, "grid", accountKey(subject));
     await mkdir(dir, { recursive: true });
     const id = "00000000-0000-4000-8000-00000000000" + number;
     await writeFile(join(dir, id + ".json"), JSON.stringify({
-      id, version: 1, brief: { interests: "private" }, events: [], committedEvents: 0,
+      id, version: 1, brief: { interests: "private" }, committedEvents: 0,
+      status: number === 2 ? "failed" : number === 3 ? "stopped" : "complete",
+      events: number === 2 ? [
+        { kind: "scout-failure", role: "private" }, { kind: "scout-failure" },
+        { kind: "review-skipped", status: "Unavailable" }, { kind: "review-skipped", status: "No new leads" },
+        { kind: "claude-tool", tool: "AgentCore Web Search", status: "failed", detail: "private" },
+        { kind: "claude-tool", tool: "Retailer page", status: "failed", detail: "private" },
+        { kind: "claude-tool", tool: "Retailer page", status: "failed" },
+        { kind: "claude-tool", tool: "Retailer page", status: "completed" },
+      ] : [],
       report: { gifts: Array(gifts).fill({ name: "private" }), leads: [{}] },
     }));
   }
+  const profile = join(history, "grid", accountKey("other"), ".grid-display-name");
+  await writeFile(profile, "Tést User", { mode: 0o600 });
   const result = await request("/apps/gift-search" + path, owner);
   assert.match(result.headers.get("cache-control"), /no-store/);
   const { asOf, ...counts } = await result.json();
   assert.ok(Number.isFinite(Date.parse(asOf)));
-  assert.deepEqual(counts, { rows: [{ searches: 2, gifts: 1 }, { searches: 1, gifts: 3 }] });
+  const first = { name: "Unknown user", searches: 1, gifts: 3, failed: 0, stopped: 0, empty: 0,
+    scoutFailures: 0, webFailures: 0, retailerFailures: 0, reviewFailures: 0 };
+  assert.deepEqual(counts, { rows: [
+    { name: "Tést User", searches: 3, gifts: 1, failed: 1, stopped: 1, empty: 1,
+      scoutFailures: 2, webFailures: 1, retailerFailures: 2, reviewFailures: 1 }, first,
+  ] });
   await rm(join(history, "grid", accountKey("other")), { recursive: true });
-  assert.deepEqual((await (await request(path, owner)).json()).rows, [{ searches: 1, gifts: 3 }]);
+  assert.deepEqual((await (await request(path, owner)).json()).rows, [first]);
 });
 
 test("Managed worker clears only its saved runs and scratch files while idle", { timeout: 10_000 }, async (t) => {
@@ -609,11 +633,16 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   assert.equal((await asOther(`runs/${runId}/gifts/0/thumbnail/26ab56cd`)).status, 404);
   assert.equal((await asOther("search", post({ runId }))).status, 404);
   assert.deepEqual(await (await asOther("runs")).json(), []);
-  const search = await asOther("search", post({ ...demoScenarios.find(({ id }) => id === "chocolate").brief, harness: "claude" }));
+  const searchOptions = post({ ...demoScenarios.find(({ id }) => id === "chocolate").brief, harness: "claude" });
+  searchOptions.headers["x-gift-grid-name"] = Buffer.from("Example Viewer").toString("base64url");
+  const search = await asOther("search", searchOptions);
   assert.equal(search.status, 200);
   assert.equal((await search.json()).mode, "live");
   const [otherRun] = await (await asOther("runs")).json();
   assert.equal(otherRun.status, "complete");
+  const ownerView = () => shared("admin/leaderboard", { headers: { "x-gift-grid-admin": "1" } });
+  assert.ok((await (await ownerView()).json()).rows.some(row => row.name === "Example Viewer"));
+  assert.doesNotMatch(await (await asOther("runs/" + otherRun.id)).text(), /Example Viewer/);
   assert.equal((await shared(`runs/${otherRun.id}`)).status, 404);
 
   await t.test("each scout keeps its own session through two lookups and receives only new evidence", async () => {
@@ -693,6 +722,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   assert.equal(chat.status, 200);
   assert.equal((await shared("session/wipe", post({}))).status, 409);
   assert.deepEqual(await (await asOther("session/wipe", post({}))).json(), { wiped: true });
+  assert.deepEqual(await readdir(join(history, "grid", otherAccount)), []);
   assert.deepEqual(await (await asOther("runs")).json(), []);
   assert.equal((await shared(`runs/${runId}`)).status, 200);
   await writeFile(release, "");

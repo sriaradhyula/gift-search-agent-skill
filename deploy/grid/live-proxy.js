@@ -12,7 +12,7 @@ export function replyJson(response, status, value) {
   response.end(JSON.stringify(value));
 }
 
-export function forwardLiveRequest(request, response, target, { token, path, gridAccount, admin }) {
+export function forwardLiveRequest(request, response, target, { token, path, gridAccount, admin, encodedName }) {
   const headers = {};
   for (const name of ["accept", "content-type", "content-length"]) {
     if (request.headers[name]) headers[name] = request.headers[name];
@@ -20,6 +20,7 @@ export function forwardLiveRequest(request, response, target, { token, path, gri
   if (token) headers.authorization = `Bearer ${token}`;
   if (gridAccount) headers["x-gift-grid-account"] = gridAccount;
 
+  if (path === "/api/search" && encodedName) headers["x-gift-grid-name"] = encodedName;
   if (admin && (path === "/api/config" || path === "/api/admin/leaderboard")) headers["x-gift-grid-admin"] = "1";
 
   const upstream = upstreamRequest(new URL(path, target), {

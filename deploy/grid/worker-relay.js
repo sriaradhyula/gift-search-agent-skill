@@ -21,7 +21,9 @@ const server = createServer((request, response) => {
   if (!gridAccountPattern.test(gridAccount ?? "")) return replyJson(response, 403, { error: "A Grid account is required." });
   const admin = request.headers["x-gift-grid-admin"] === "1";
   if (path === "/api/admin/leaderboard" && !admin) return replyJson(response, 403, { error: "Access denied." });
-  forwardLiveRequest(request, response, target, { path, gridAccount, admin });
+  forwardLiveRequest(request, response, target, {
+    path, gridAccount, admin, encodedName: request.headers["x-gift-grid-name"],
+  });
 });
 
 server.listen(relayPort, "0.0.0.0");

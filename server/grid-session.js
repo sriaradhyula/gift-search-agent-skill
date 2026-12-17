@@ -9,3 +9,9 @@ export function gridAccountKey(subject) {
 }
 
 export const gridStorageKey = gridSubject ? gridAccountKey(gridSubject) : null;
+
+// Grid can fall back to an email address when a display name is missing.
+export function gridDisplayName(value) {
+  if (typeof value !== "string" || /[@\p{Cc}\p{Cf}]/u.test(value)) return "";
+  return Array.from(value.trim().replace(/\s+/gu, " ")).slice(0, 100).join("");
+}

@@ -9,7 +9,7 @@ import { MAX_RESEARCH_TURNS } from "./gift-team.js";
 import { allGridUsers, gridAccountPattern, gridStorageKey } from "./grid-session.js";
 import { availableHarnesses, harnessCommand, harnesses } from "./harnesses.js";
 import { fetchRetailerThumbnail } from "./retailer-evidence.js";
-import { gridLeaderboard, listRuns, loadRun, newRun, prepareGridHistory, runSummary, saveRun, wipeRuns } from "./run-history.js";
+import { gridLeaderboard, listRuns, loadRun, newRun, prepareGridHistory, runSummary, saveGridName, saveRun, wipeRuns } from "./run-history.js";
 import { liveReport, searchGifts } from "./search.js";
 
 const port = Number(process.env.PORT || 8000);
@@ -184,6 +184,11 @@ async function handleSearch(request, response, session) {
       record.events = record.events.slice(0, record.committedEvents);
       session.activeSearch = { id: record.id, attemptId: randomUUID(), controller };
       await saveRun(record, account);
+      const encoded = request.headers["x-gift-grid-name"];
+      if (account && encoded && /^[A-Za-z0-9_-]{1,536}$/.test(encoded)) {
+        await saveGridName(account, Buffer.from(encoded, "base64url").toString("utf8"))
+          .catch(() => console.warn("Could not save the Grid display name."));
+      }
     }
     if (stream && !response.destroyed) sendEvent = startStream(response);
     if (record) sendEvent?.({
