@@ -298,7 +298,7 @@ async function researchRole(harness, { skill, job, instructions, data, required,
       const result = await ask(prompt, receiveMemory(writeHighlight));
       for (const url of result.fetched) fetched.add(url);
       const response = parseResult(result, required, lookupsRemaining > 0);
-      if (required.every((name) => Array.isArray(response[name]))) return { response, fetched };
+      if (required.every((name) => Array.isArray(response[name]))) return { response, fetched, evidence };
       await lookUp(response.lookups.slice(0, 4));
     }
     throw new Error("The research role did not finish its findings.");
@@ -306,6 +306,25 @@ async function researchRole(harness, { skill, job, instructions, data, required,
   // Never share a session across roles, research turns, searches or accounts.
   if (reuse) return withHarnessSession(harness, cwd, signal, tools, activity, research);
   return research((prompt, onText) => harnessTurn(harness, prompt, cwd, signal, tools, { activity, onText }));
+}
+
+// Search snippets and a successful HTTP status alone cannot establish an offer.
+export function hasListingEvidence(gift, evidence) {
+  if (!Number.isFinite(gift?.price) || gift.price < 0 || gift.price >= 1e21 || typeof gift.stockQuote !== "string") return false;
+  const url = listingKey(gift.url);
+  const normalize = (text) => text.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
+  const quote = normalize(gift.stockQuote);
+  if (!url || quote.length < 3 || quote.length > 180 || /out\s*of\s*stock|sold out|unavailable|not in stock/.test(quote)) return false;
+  const [whole, fraction] = gift.price.toFixed(2).split(".");
+  const amount = whole.replace(/\B(?=(\d{3})+(?!\d))/g, "[., ]?");
+  const cents = fraction === "00" ? "(?:[.,]00)?" : `[.,]${fraction}`;
+  const price = new RegExp(`(?<!\\d)(?<!\\d[.,])${amount}${cents}(?!\\d|[.,]\\d)`);
+  return evidence.some((page) => {
+    if (page.error || !page.url || listingKey(page.requestedUrl) !== url) return false;
+    const content = normalize(`${page.structured ?? ""}\n${page.text ?? ""}`);
+    const stockText = content.replace(/(?:not (?:currently )?in stock|out\s*of\s*stock|sold out|unavailable|not available|cannot add to cart)/g, " ");
+    return stockText.includes(quote) && price.test(content);
+  });
 }
 
 export async function searchWithHarness(brief, {
@@ -373,7 +392,8 @@ export async function searchWithHarness(brief, {
         return response;
       },
       async review(role, brief, candidates, board, turn, writeHighlight) {
-        const { response, fetched } = await researchRole(harness, {
+        const requirePageEvidence = harness === "claude" && claudeUsesLiteLLM;
+        const { response, fetched, evidence } = await researchRole(harness, {
           skill, job: "Retailer reviewer", instructions: [
           "Use the assignment’s expertise and focus to guide retailer verification.",
           "Evaluate the scouts’ handoff. Select only from the supplied candidates and preserve each candidateId.",
@@ -381,11 +401,14 @@ export async function searchWithHarness(brief, {
           "Check all candidates against the current brief and approved follow-up focus. Recheck any earlier shortlist pick from its current listing before including it.",
           memoryInstruction,
           "Use retrieved evidence or open each exact retailer product page using a dashboard lookup or WebFetch. Verify variant, price, currency, and stock. Explicit low-stock messaging with an enabled purchase button counts for that exact variant. Report size or color restrictions when relevant.",
+          ...(requirePageEvidence ? [
+            "For each gift include stockQuote, a short verbatim availability phrase from the exact product page, such as InStock or Add to cart. The same page must contain its price. Never use search snippets, reviews, returns, or delivery estimates to establish price or stock. Reject unreadable or incomplete listings.",
+          ] : []),
           "If the listing does not show delivery coverage, find and open the retailer's shipping policy using the same tools. Explicit coverage for the destination in the policy is enough if the item is eligible. A storefront locale alone is insufficient. Give the policy URL in notes when it establishes coverage.",
           "Include only listings with confirmed price, stock, and destination. Use null for unknown shipping cost and disclose it. Include known shipping in the budget. Treat estimated arrival separately from destination, flag uncertainty, and exclude known late items. Do not add products to a cart.",
           "Check the most promising leads first. For each rejected or unreviewed candidate, state which checks succeeded and what remains unconfirmed. If a scout URL fails and you find a replacement for the same product, give its exact URL in notes so the scouts can submit it in the next turn.",
           ...(brief.comparePriceBands ? ["Check the strongest lead in each requested price range before checking additional leads at the same price."] : []),
-          'Format: {"gifts":[{"candidateId":0,"name":"Item","category":"Category","price":25,"currency":"USD","merchant":"Store","url":"https://retailer.example/item","reason":"Why it fits","caveat":"Tax or delivery caveat","inStock":true,"shipsToRegion":true,"shippingCost":null}],"rejected":[{"candidateId":1,"reason":"Retailer could not confirm stock"}],"notes":[]}',
+          `Format: {"gifts":[{"candidateId":0,"name":"Item","category":"Category","price":25,"currency":"USD","merchant":"Store","url":"https://retailer.example/item","reason":"Why it fits","caveat":"Tax or delivery caveat","inStock":true,${requirePageEvidence ? '"stockQuote":"In stock",' : ""}"shipsToRegion":true,"shippingCost":null}],"rejected":[{"candidateId":1,"reason":"Retailer could not confirm stock"}],"notes":[]}`,
           ], data: {
             brief, focus, turn, researchTurns, board: board.slice(-80), assignment: role,
             candidates: candidates.map(({ imageUrl, ...candidate }) => candidate),
@@ -394,9 +417,15 @@ export async function searchWithHarness(brief, {
           initialLookups: hasNativeWebTools(harness) ? [] : candidates.map(({ url }) => url).filter(Boolean).slice(0, 6),
           activity: (event) => onEvent({ ...event, role: role.name, roleId: role.id, turn }),
         });
-        const { gifts, rejected, notes } = response;
+        const { notes } = response;
+        const rejected = Array.isArray(response.rejected) ? response.rejected : [];
+        const gifts = response.gifts.filter((gift) => {
+          if (!requirePageEvidence || hasListingEvidence(gift, evidence)) return true;
+          rejected.push({ candidateId: gift?.candidateId, reason: "The retailer page did not confirm both the listed price and stock." });
+          return false;
+        });
         return {
-          gifts, rejected: Array.isArray(rejected) ? rejected : [], fetched,
+          gifts, rejected, fetched,
           notes: Array.isArray(notes) ? notes.filter((note) => typeof note === "string") : [],
         };
       },
