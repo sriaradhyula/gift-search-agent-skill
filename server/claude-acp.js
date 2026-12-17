@@ -317,7 +317,8 @@ export function hasListingEvidence(gift, evidence) {
   if (!url || quote.length < 3 || quote.length > 180 || /out\s*of\s*stock|sold out|unavailable|not in stock/.test(quote)) return false;
   const [whole, fraction] = gift.price.toFixed(2).split(".");
   const amount = whole.replace(/\B(?=(\d{3})+(?!\d))/g, "[., ]?");
-  const cents = fraction === "00" ? "(?:[.,]00)?" : `[.,]${fraction}`;
+  // JSON-LD numbers can omit insignificant trailing zeros.
+  const cents = fraction === "00" ? "(?:[.,]0{1,2})?" : `[.,]${fraction.replace(/0$/, "0?")}`;
   const price = new RegExp(`(?<!\\d)(?<!\\d[.,])${amount}${cents}(?!\\d|[.,]\\d)`);
   return evidence.some((page) => {
     if (page.error || !page.url || listingKey(page.requestedUrl) !== url) return false;

@@ -103,6 +103,10 @@ test("a direct retailer page must support the price and stock for the same listi
   assert.ok(hasListingEvidence(gift, [page]));
   assert.ok(hasListingEvidence({ ...gift, stockQuote: "InStock" },
     [{ ...page, text: "", structured: '{"price":"14.99","availability":"https://schema.org/InStock"}' }]));
+  for (const [price, expected] of [[14.9, true], [14.91, false], [114.9, false]]) {
+    const structured = JSON.stringify({ price, availability: "https://schema.org/InStock" });
+    assert.equal(hasListingEvidence({ ...gift, price: 14.90, stockQuote: "InStock" }, [{ ...page, text: "", structured }]), expected);
+  }
   assert.equal(hasListingEvidence(gift, [{ query: "search", results: [{ link: url, snippet: page.text }] }]), false);
   assert.equal(hasListingEvidence(gift, [{ ...page, requestedUrl: url + "-other" }]), false);
   assert.equal(hasListingEvidence(gift, [{ ...page, text: "In stock. €114,99" }]), false);
