@@ -26,7 +26,8 @@ export function createTelemetry(env = process.env, send = fetch) {
     return { traceId: randomUUID().replaceAll("-", ""), scoreId: randomUUID(), start: Date.now() };
   }
 
-  async function finish(attempt, status, gifts, events = []) {
+  const details = env.GIFT_SEARCH_TRACE_DETAILS === "1";
+  async function finish(attempt, status, gifts, events = [], observations) {
     // Only aggregate explicitly recognized outcomes. Never attach application objects or raw exceptions.
     const outcome = ["complete", "failed", "stopped"].includes(status) ? status : "unknown";
     const attributes = {
@@ -42,10 +43,29 @@ export function createTelemetry(env = process.env, send = fetch) {
       attributes: Object.entries(attributes).map(([key, stringValue]) => ({ key, value: { stringValue } })),
       status: { code: outcome === "failed" ? 2 : 1 },
     };
-    await post("otel/v1/traces", { resourceSpans: [{
-      resource: { attributes: [{ key: "service.name", value: { stringValue: "gift-search" } }] },
-      scopeSpans: [{ scope: { name: "gift-search" }, spans: [span] }],
-    }] });
+    const spans = details && observations?.length ? observations : [span];
+    if (spans[0] !== span) {
+      spans[0].attributes.push(...span.attributes);
+      for (const child of spans.slice(1)) child.attributes.push(...span.attributes.slice(0, 2));
+    }
+    // Bound each OTLP request independently of the number of research turns.
+    let batch = [], bytes = 0;
+    async function flush() {
+      const payload = { resourceSpans: [{
+        resource: { attributes: [{ key: "service.name", value: { stringValue: "gift-search" } }] },
+        scopeSpans: [{ scope: { name: "gift-search" }, spans: batch }],
+      }] };
+      await post("otel/v1/traces", payload);
+      batch = [];
+      bytes = 0;
+    }
+    for (const item of spans) {
+      const size = Buffer.byteLength(JSON.stringify(item));
+      if (batch.length && bytes + size > 750000) await flush();
+      batch.push(item);
+      bytes += size;
+    }
+    await flush();
   }
 
   async function rate(attempt, helpful) {
@@ -56,5 +76,5 @@ export function createTelemetry(env = process.env, send = fetch) {
     });
     if (result.id !== attempt.scoreId) throw new Error("Score was not acknowledged.");
   }
-  return { start, finish, rate };
+  return { start, finish, rate, details };
 }

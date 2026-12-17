@@ -1,3 +1,4 @@
+import { traceStep, traceInfo } from "./search-trace.js";
 import { productUrl } from "../skills/gift-search/scripts/report.mjs";
 import { listingKey, verifiedGifts } from "./search.js";
 
@@ -148,21 +149,24 @@ export async function runGiftTeam(brief, {
   const discovery = Promise.resolve(seeds);
   let successfulScouts = 0;
   let firstError;
-  for (let turn = completedTurns + 1; turn <= researchTurns; turn++) {
+  async function researchTurn(turn) {
     signal?.throwIfAborted();
     onEvent({ kind: "planning-start", turn, researchTurns });
     if (refining) post(turn, "Coordinator", `Refined brief · ${focus}`, "update");
     let team;
     let planned = true;
     try {
-      const assignment = await plan(brief, researchTurns, {
-        turn, board: board.slice(), previousScouts: previousScouts.slice(), reviewer,
+      team = await traceStep("Team planner", "agent", { brief, turn, previousScouts }, async () => {
+        const assignment = await plan(brief, researchTurns, {
+          turn, board: board.slice(), previousScouts: previousScouts.slice(), reviewer,
+        });
+        return normalizeTeam(assignment, turn, previousScouts, reviewer);
       });
-      team = normalizeTeam(assignment, turn, previousScouts, reviewer);
     } catch {
       signal?.throwIfAborted();
       team = normalizeTeam(defaultPlan(previousScouts, reviewer, turn), turn, previousScouts, reviewer);
       planned = false;
+      await traceStep("Fallback assignments", "event", { turn }, () => team);
       notes.push(`Turn ${turn} used preset scouts because a distinct team plan was unavailable.`);
     }
     signal?.throwIfAborted();
@@ -181,29 +185,30 @@ export async function runGiftTeam(brief, {
 
     // Each scout starts with the same board snapshot. Posts arriving in this turn go to the reviewer.
     const shared = board.slice();
-    const updates = await Promise.allSettled(team.scouts.map(async (role) => {
-      onEvent({ kind: "scout-start", role: role.name, roleId: role.id, turn });
-      try {
-        const writeHighlight = highlightWriter(turn, role);
-        const response = await scout(role, brief, seedList, shared, turn, writeHighlight);
-        const highlights = Array.isArray(response.highlights) ? response.highlights.slice(0, 3) : [];
-        for (const text of highlights) writeHighlight(text);
-        const message = clean(response.message, 450);
-        if (message) writeHighlight(message);
-        const candidates = proposals(response, seedList);
-        onEvent({ kind: "scout-handoff", role: role.name, roleId: role.id, turn, candidates });
-        for (const candidate of candidates) {
-          post(turn, role, `${candidate.name} · ${candidate.reason}`, "lead", candidate.url);
+    const updates = await Promise.allSettled(team.scouts.map((role) =>
+      traceStep(`Scout · ${role.name}`, "agent", { turn, role, brief }, async () => {
+        onEvent({ kind: "scout-start", role: role.name, roleId: role.id, turn });
+        try {
+          const writeHighlight = highlightWriter(turn, role);
+          const response = await scout(role, brief, seedList, shared, turn, writeHighlight);
+          const highlights = Array.isArray(response.highlights) ? response.highlights.slice(0, 3) : [];
+          for (const text of highlights) writeHighlight(text);
+          const message = clean(response.message, 450);
+          if (message) writeHighlight(message);
+          const candidates = proposals(response, seedList);
+          onEvent({ kind: "scout-handoff", role: role.name, roleId: role.id, turn, candidates });
+          for (const candidate of candidates) {
+            post(turn, role, `${candidate.name} · ${candidate.reason}`, "lead", candidate.url);
+          }
+          if (!candidates.length) post(turn, role, "No new leads this turn.", "update");
+          return candidates;
+        } catch (error) {
+          signal?.throwIfAborted();
+          onEvent({ kind: "scout-failure", role: role.name, roleId: role.id, turn });
+          post(turn, role, "Unavailable this turn.", "error");
+          throw error;
         }
-        if (!candidates.length) post(turn, role, "No new leads this turn.", "update");
-        return candidates;
-      } catch (error) {
-        signal?.throwIfAborted();
-        onEvent({ kind: "scout-failure", role: role.name, roleId: role.id, turn });
-        post(turn, role, "Unavailable this turn.", "error");
-        throw error;
-      }
-    }));
+      })));
     signal?.throwIfAborted();
 
     for (const [index, update] of updates.entries()) {
@@ -250,34 +255,43 @@ export async function runGiftTeam(brief, {
       onEvent({ kind: "review-start", role: reviewer.name, roleId: reviewer.id, turn, candidates });
       const allowed = new Set(candidates.map(({ candidateId }) => candidateId));
       try {
-        const outcome = await review(reviewer, brief, candidates, board.slice(), turn, highlightWriter(turn, reviewer));
-        for (const listing of outcome.gifts) {
-          if (allowed.has(listing?.candidateId) && outcome.fetched.has(listingKey(listing.url))
-              && verifiedGifts(brief, handoff, [listing]).length && !verified.has(listing.candidateId)) {
-            verified.set(listing.candidateId, listing);
+        await traceStep(`Retailer review · ${reviewer.name}`, "agent", { turn, reviewer, candidates }, async () => {
+          const outcome = await review(reviewer, brief, candidates, board.slice(), turn, highlightWriter(turn, reviewer));
+          for (const listing of outcome.gifts) {
+            if (allowed.has(listing?.candidateId) && outcome.fetched.has(listingKey(listing.url))
+                && verifiedGifts(brief, handoff, [listing]).length && !verified.has(listing.candidateId)) {
+              verified.set(listing.candidateId, listing);
+            }
           }
-        }
 
-        const decisions = candidates.map((candidate) => {
-          const listing = verified.get(candidate.candidateId);
-          const rejection = outcome.rejected.find((gift) => gift?.candidateId === candidate.candidateId);
-          const accepted = Boolean(listing);
-          const reason = accepted ? listing.reason : clean(rejection?.reason, 800) || "The review did not establish a qualifying retailer offer.";
-          if (!accepted) reviewReasons.set(candidate.candidateId, reason);
-          const message = `${accepted ? "Verified" : "Passed over"} ${candidate.name} · ${reason}`;
-          post(turn, reviewer, message, accepted ? "verified" : "decision", listing?.url ?? candidate.url);
-          notes.push(message);
-          pending.delete(candidate.candidateId);
-          return { name: candidate.name, accepted, reason };
-        });
-        for (const note of outcome.notes.slice(0, 4)) {
-          const text = clean(note, 450);
-          if (text) {
-            post(turn, reviewer, text, "update");
-            notes.push(text);
+          const decisions = candidates.map((candidate) => {
+            const listing = verified.get(candidate.candidateId);
+            const rejection = outcome.rejected.find((gift) => gift?.candidateId === candidate.candidateId);
+            const accepted = Boolean(listing);
+            const reason = accepted ? listing.reason : clean(rejection?.reason, 800) || "The review did not establish a qualifying retailer offer.";
+            if (!accepted) reviewReasons.set(candidate.candidateId, reason);
+            const message = `${accepted ? "Verified" : "Passed over"} ${candidate.name} · ${reason}`;
+            post(turn, reviewer, message, accepted ? "verified" : "decision", listing?.url ?? candidate.url);
+            notes.push(message);
+            pending.delete(candidate.candidateId);
+            return { name: candidate.name, accepted, reason };
+          });
+          for (const note of outcome.notes.slice(0, 4)) {
+            const text = clean(note, 450);
+            if (text) {
+              post(turn, reviewer, text, "update");
+              notes.push(text);
+            }
           }
-        }
-        onEvent({ kind: "review-complete", role: reviewer.name, roleId: reviewer.id, turn, decisions });
+          onEvent({ kind: "review-complete", role: reviewer.name, roleId: reviewer.id, turn, decisions });
+          for (const [index, decision] of decisions.entries()) {
+            await traceStep(`${decision.accepted ? "Verified" : "Rejected"} · ${decision.name}`, "evaluator", { turn, candidate: candidates[index] }, () => {
+              if (!decision.accepted) traceInfo({ level: "WARNING", reason: decision.reason });
+              return decision;
+            });
+          }
+          return { decisions, notes: outcome.notes };
+        });
       } catch {
         signal?.throwIfAborted();
         post(turn, reviewer, "Review unavailable. Unchecked leads stay on the board.", "error");
@@ -285,17 +299,24 @@ export async function runGiftTeam(brief, {
         onEvent({ kind: "review-skipped", role: reviewer.name, turn, status: "Unavailable" });
       }
     } else {
+      await traceStep("Retailer review skipped", "event", { turn }, () => "No new leads");
       onEvent({ kind: "review-skipped", role: reviewer.name, turn, status: "No new leads" });
       post(turn, reviewer, "No new leads to check.", "update");
     }
     signal?.throwIfAborted();
     onEvent({ kind: "turn-complete", turn, researchTurns });
     if (successfulScouts) {
-      await onCheckpoint({
+      await traceStep("Save checkpoint", "span", { turn }, () => onCheckpoint({
         completedTurns: turn, board, handoff, notes, previousScouts, reviewer,
         verified: [...verified.entries()], reviewReasons: [...reviewReasons.entries()], pending: [...pending],
-      }, results());
+      }, results()), () => ({ turn, saved: true }));
     }
+  }
+
+  for (let turn = completedTurns + 1; turn <= researchTurns; turn++) {
+    await traceStep(`Research turn ${turn}`, "chain", { turn, researchTurns, focus }, () => researchTurn(turn), () => ({
+      verified: verified.size, candidates: handoff.length, pending: pending.size,
+    }));
   }
 
   if (!successfulScouts && firstError) throw firstError;

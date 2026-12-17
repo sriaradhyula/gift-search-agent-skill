@@ -12,13 +12,14 @@ import { setTimeout as delay } from "node:timers/promises";
 import { gzipSync } from "node:zlib";
 import { SignJWT } from "jose";
 import { createTelemetry } from "../../skills/gift-search/scripts/telemetry.mjs";
+import { startSearchTrace, traceStep } from "../../server/search-trace.js";
 import { harnessEnvironment } from "../../server/harnesses.js";
 import { createDemoRun, demoScenarios } from "../../docs/demos.js";
 import { validateReport } from "../../docs/report.js";
 import { examples, runSample } from "../../docs/sample.js";
 import { runGiftTeam } from "../../server/gift-team.js";
 import { hasListingEvidence } from "../../server/claude-acp.js";
-import { readablePage, retailerThumbnailUrl } from "../../server/retailer-evidence.js";
+import { collectRetailerEvidence, readablePage, retailerThumbnailUrl } from "../../server/retailer-evidence.js";
 
 async function availablePort() {
   const reservation = createServer().listen(0, "127.0.0.1");
@@ -797,4 +798,62 @@ test("tracing requires opt-in and exports only counts and a stable boolean score
   assert.deepEqual(sent.slice(1).map(s => s.value), [1, 0]);
   assert.notEqual(telemetry.start().traceId, attempt.traceId);
   assert.ok(!Object.keys(harnessEnvironment("claude")).some(key => key.startsWith("LANGFUSE_")));
+});
+
+test("detailed traces preserve parallel role ownership, evidence failures, decisions and run correlation", async () => {
+  const env = { GIFT_SEARCH_TRACING: "1", GIFT_SEARCH_TRACE_DETAILS: "1", LANGFUSE_HOST: "https://example.test",
+    LANGFUSE_PUBLIC_KEY: "public", LANGFUSE_SECRET_KEY: "private" };
+  const sent = [];
+  const telemetry = createTelemetry(env, async (_url, init) => {
+    sent.push(...JSON.parse(init.body).resourceSpans[0].scopeSpans[0].spans);
+    return Response.json({});
+  });
+  const attempt = telemetry.start();
+  const brief = { recipient: "Friend", interests: "coffee", budget: 20, currency: "USD", region: "US" };
+  const trace = startSearchTrace(attempt, "example-run", { brief, previousTraceId: "earlier", email: "owner@example.test" });
+  const team = await trace.run(() => runGiftTeam(brief, {
+    plan: async () => { throw new Error("provider payload should never escape"); },
+    scout: async role => {
+      await traceStep("Model", "generation", role.id, async () => {
+        await delay(role.id.endsWith("1") ? 10 : 1);
+        return { apiKey: "secret-value", text: "Bearer secret-value" };
+      });
+      await collectRetailerEvidence(["http://example.test/path?token=secret-value"], {
+        brief, signal: new AbortController().signal, activity: () => {},
+      });
+      return { candidates: [{ name: role.name, reason: "Example", url: "https://example.com/" + role.id }] };
+    },
+    review: async (_role, _brief, candidates) => ({
+      gifts: [], notes: [], rejected: candidates.map(c => ({ candidateId: c.candidateId, reason: "Unconfirmed stock" })),
+    }),
+  }));
+  const nodes = trace.finish("complete", team);
+  await telemetry.finish(attempt, "complete", 0, [], nodes);
+  assert.ok(sent.every(s => s.traceId === attempt.traceId && s.endTimeUnixNano >= s.startTimeUnixNano));
+  const attr = (s, key) => s.attributes.find(x => x.key === "langfuse." + key)?.value.stringValue;
+  assert.ok(sent.every(s => attr(s, "session.id") === "example-run"));
+  assert.match(attr(sent[0], "observation.input"), /coffee/);
+  assert.match(attr(sent[0], "observation.output"), /Unconfirmed stock/);
+  assert.doesNotMatch(JSON.stringify(sent), /owner@example|secret-value|provider payload/);
+  const scouts = sent.filter(s => s.name.startsWith("Scout ·"));
+  assert.equal(scouts.length, 2);
+  for (const scout of scouts) {
+    const children = sent.filter(s => s.parentSpanId === scout.spanId);
+    assert.equal(children.find(s => s.name === "Model").parentSpanId, scout.spanId);
+    assert.equal(attr(children.find(s => s.name.startsWith("Retailer ·")), "observation.status_message"), "Invalid or disallowed retailer URL");
+  }
+  assert.equal(sent.filter(s => s.name.startsWith("Rejected ·")).length, 2);
+  assert.equal(sent.find(s => s.name === "Team planner").status.code, 2);
+  assert.equal(attr(sent[0], "observation.level"), "WARNING");
+});
+
+test("stops and model failures retain distinct trace statuses", async () => {
+  for (const [status, level] of [["stopped", "WARNING"], ["failed", "ERROR"]]) {
+    const trace = startSearchTrace({ traceId: "1".repeat(32), start: Date.now() }, "run", {});
+    const error = new Error("budget exceeded");
+    await assert.rejects(trace.run(() => traceStep("agent", "agent", {}, () => { throw error; })));
+    const [root, child] = trace.finish(status, { gifts: [] }, error);
+    assert.ok(root.attributes.some(a => a.key === "langfuse.observation.level" && a.value.stringValue === level));
+    assert.equal(child.status.message, "Model budget exceeded");
+  }
 });

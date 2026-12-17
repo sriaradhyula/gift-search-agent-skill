@@ -11,6 +11,7 @@ import { accountHeader, adminHeader, allHostedUsers, hostedAccountPattern, hoste
 import { availableHarnesses, harnessCommand, harnesses } from "./harnesses.js";
 import { fetchRetailerThumbnail } from "./retailer-evidence.js";
 import { hostedLeaderboard, listRuns, loadRun, newRun, prepareHostedHistory, runSummary, saveDisplayName, saveRun, wipeRuns } from "./run-history.js";
+import { startSearchTrace } from "./search-trace.js";
 import { liveReport, searchGifts } from "./search.js";
 
 const port = Number(process.env.PORT || 8000);
@@ -135,6 +136,7 @@ async function handleSearch(request, response, session) {
   let sendEvent;
   let record;
   let initialEventCount = 0;
+  let trace, failure;
   let pendingEvents = [];
   const controller = new AbortController();
   searching = true;
@@ -186,8 +188,14 @@ async function handleSearch(request, response, session) {
       // Keep the completed turns and replace any partial attempt at the next turn.
       record.events = record.events.slice(0, record.committedEvents);
       initialEventCount = record.events.length;
-      if (telemetry) record.telemetry = telemetry.start();
-      else delete record.telemetry;
+      if (telemetry) {
+        const previousTraceId = record.telemetry?.traceId;
+        record.telemetry = telemetry.start();
+        if (telemetry.details) trace = startSearchTrace(record.telemetry, record.id, {
+          brief, focus, harness, researchTurns, previousTraceId, completedTurns: record.completedTurns,
+          action: refining ? "refine" : prior ? "continue" : "search",
+        });
+      } else delete record.telemetry;
       session.activeSearch = { id: record.id, attemptId: randomUUID(), controller };
       await saveRun(record, account);
       const encoded = request.headers["x-gift-display-name"];
@@ -206,23 +214,23 @@ async function handleSearch(request, response, session) {
       if (record) pendingEvents.push(structuredClone(event));
       sendEvent?.(event);
     };
-    const report = record
-      ? await searchWithHarness(brief, {
-        harness, account, serpApiKey, signal, researchTurns, onEvent, resume: record.checkpoint, focus,
-        recheckGifts: refining ? record.report.gifts : undefined,
-        checkedOn: !refining && record.report.gifts.length ? record.report.checkedOn : undefined,
-        async onCheckpoint(checkpoint, report) {
-          record.checkpoint = checkpoint;
-          record.completedTurns = checkpoint.completedTurns;
-          record.brief = brief;
-          if (focus) record.refinementFocus = focus;
-          record.report = report;
-          record.events.push(...pendingEvents);
-          record.committedEvents = record.events.length;
-          pendingEvents = [];
-          await saveRun(record, account);
-        },
-      })
+    const research = () => searchWithHarness(brief, {
+      harness, account, serpApiKey, signal, researchTurns, onEvent, resume: record.checkpoint, focus,
+      recheckGifts: refining ? record.report.gifts : undefined,
+      checkedOn: !refining && record.report.gifts.length ? record.report.checkedOn : undefined,
+      async onCheckpoint(checkpoint, report) {
+        record.checkpoint = checkpoint;
+        record.completedTurns = checkpoint.completedTurns;
+        record.brief = brief;
+        if (focus) record.refinementFocus = focus;
+        record.report = report;
+        record.events.push(...pendingEvents);
+        record.committedEvents = record.events.length;
+        pendingEvents = [];
+        await saveRun(record, account);
+      },
+    });
+    const report = record ? await (trace ? trace.run(research) : research())
       : await searchGifts(brief, { apiKey, serpApiKey, model, signal });
     signal.throwIfAborted();
     if (record) {
@@ -239,6 +247,7 @@ async function handleSearch(request, response, session) {
       response.end();
     } else sendJson(response, 200, report);
   } catch (error) {
+    failure = error;
     if (record) {
       if (session.activeSearch) session.activeSearch.controller = null;
       record.status = controller.signal.aborted ? "stopped" : "failed";
@@ -260,7 +269,8 @@ async function handleSearch(request, response, session) {
     }
   } finally {
     if (telemetry && record?.telemetry && record.status !== "running") {
-      void telemetry.finish(record.telemetry, record.status, record.report.gifts.length, record.events.slice(initialEventCount))
+      void Promise.resolve().then(() => telemetry.finish(record.telemetry, record.status, record.report.gifts.length,
+        record.events.slice(initialEventCount), trace?.finish(record.status, record.report, failure)))
         .catch(() => console.warn("Could not export search trace."));
     }
     searching = false;

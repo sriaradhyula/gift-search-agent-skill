@@ -1,3 +1,4 @@
+import { traceStep, traceFailure, traceInfo } from "./search-trace.js";
 import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { isIP } from "node:net";
@@ -152,7 +153,13 @@ async function withHarnessSession(harness, cwd, signal, requestedTools, activity
       const message = /auth|log.?in|credential|sign.?in/i.test(error?.message ?? "")
         ? `Sign in with the ${label} CLI and try again.`
         : `${label} could not complete the request.`;
-      if (error) reject(new Error(message));
+      if (error) {
+        const cause = String(error.message ?? "");
+        const category = /budget.?exceeded|budget limit/i.test(cause) ? "Model budget exceeded"
+          : /rate.limit|throttl|429/i.test(cause) ? "Model rate limit exceeded"
+          : /timeout|timed out/i.test(cause) ? "Model timed out" : message;
+        reject(Object.assign(new Error(message), { traceReason: category }));
+      }
       else resolve(result);
     }
   });
@@ -166,16 +173,36 @@ async function withHarnessSession(harness, cwd, signal, requestedTools, activity
     });
   }
 
-  async function ask(prompt, receiveText) {
+  let sequence = 0;
+  function ask(prompt, receiveText) {
+    return traceStep(`${label} · prompt ${++sequence}`, "generation", prompt, async () => {
+      if (harness === "claude" && claudeUsesLiteLLM) traceInfo({ model: process.env.GIFT_CLAUDE_LITELLM_MODEL });
+      try {
+        return await sendPrompt(prompt, receiveText);
+      } catch (error) {
+        if (signal.aborted) traceFailure(signal.reason?.name === "TimeoutError" ? "Model timed out" : "Search stopped");
+        else if (error.traceReason) traceFailure(error.traceReason);
+        throw error;
+      }
+    }, result => result.text);
+  }
+
+  async function sendPrompt(prompt, receiveText) {
     signal.throwIfAborted();
     // Only the model conversation carries over. Each response has its own parser and tool events.
     calls.clear();
     text = "";
     onText = receiveText;
-    const { stopReason } = await request("session/prompt", {
+    const { stopReason, usage } = await request("session/prompt", {
       sessionId: activeSession, prompt: Array.isArray(prompt) ? prompt : [{ type: "text", text: prompt }],
     });
-    if (stopReason !== "end_turn") throw new Error(`${label} stopped before returning a response.`);
+    if (Number.isSafeInteger(usage?.inputTokens) && Number.isSafeInteger(usage?.outputTokens)) {
+      traceInfo({ usage: { input: usage.inputTokens, output: usage.outputTokens } });
+    }
+    if (stopReason !== "end_turn") {
+      traceFailure("Model stopped · " + (["max_tokens", "max_turn_requests", "refusal", "cancelled"].includes(stopReason) ? stopReason : "unexpected stop"));
+      throw new Error(`${label} stopped before returning a response.`);
+    }
     const fetched = new Set([...calls.values()]
       .filter((call) => call.name === "WebFetch" && call.status === "completed" && fetchable(call.rawInput?.url))
       .map((call) => listingKey(call.rawInput.url)));
@@ -333,7 +360,7 @@ export async function searchWithHarness(brief, {
   onEvent = () => {}, onCheckpoint = async () => {},
 }) {
   const skill = await readFile(skillPath, "utf8");
-  const shopping = serpApiKey ? discoverShopping(brief, serpApiKey, signal).catch(() => null) : Promise.resolve(null);
+  const shopping = serpApiKey ? traceStep("Shopping discovery", "tool", brief, () => discoverShopping(brief, serpApiKey, signal)).catch(() => null) : Promise.resolve(null);
   const cwd = await createWorkspace("gift-search-acp-", account);
   async function makeReport(team) {
     const discovery = await shopping;
@@ -431,7 +458,7 @@ export async function searchWithHarness(brief, {
         };
       },
     });
-    return await makeReport(team);
+    return await traceStep("Build shortlist", "chain", { brief }, () => makeReport(team));
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
