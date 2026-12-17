@@ -26,6 +26,24 @@ async function availablePort() {
 
 const accountKey = (subject) => createHash("sha256").update(subject).digest("hex");
 
+test("AgentCore accepts only HTTPS endpoints in the configured region", async () => {
+  async function check(endpoint) {
+    const child = spawn(process.execPath, ["server/retailer-evidence.js"], {
+      env: { ...process.env, GIFT_AGENTCORE_WEB_SEARCH_REGION: "us-east-2", GIFT_AGENTCORE_WEB_SEARCH_ENDPOINT: endpoint },
+      stdio: "ignore",
+    });
+    return (await once(child, "exit"))[0];
+  }
+  assert.equal(await check("https://bedrock-agentcore.us-east-2.amazonaws.com"), 0);
+  assert.equal(await check("https://vpce-example.bedrock-agentcore.us-east-2.vpce.amazonaws.com"), 0);
+  for (const invalid of [
+    "http://bedrock-agentcore.us-east-2.amazonaws.com",
+    "https://bedrock-agentcore.us-east-1.amazonaws.com",
+    "https://bedrock-agentcore.us-east-2.amazonaws.com.example.org",
+    "https://bedrock-agentcore.us-east-2.amazonaws.com/other",
+  ]) assert.equal(await check(invalid), 1);
+});
+
 test("Each recorded demo shortlists five scouted gifts and shows rejected leads", () => {
   for (const scenario of demoScenarios) {
     const { report, events } = createDemoRun(scenario);

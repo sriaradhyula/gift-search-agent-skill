@@ -9,10 +9,11 @@ const agentCoreRegion = process.env.GIFT_AGENTCORE_WEB_SEARCH_REGION?.trim();
 export const usesAgentCoreSearch = Boolean(agentCoreEndpoint || agentCoreRegion);
 if (usesAgentCoreSearch) {
   const endpoint = URL.canParse(agentCoreEndpoint) ? new URL(agentCoreEndpoint) : null;
-  if (!agentCoreRegion || !endpoint || endpoint.protocol !== "https:" || endpoint.port ||
-      !endpoint.hostname.endsWith(`.bedrock-agentcore.${agentCoreRegion}.vpce.amazonaws.com`) ||
+  if (!/^[a-z]{2}(?:-[a-z]+)+-\d+$/.test(agentCoreRegion ?? "") || !endpoint || endpoint.protocol !== "https:" || endpoint.port ||
+      !(endpoint.hostname === `bedrock-agentcore.${agentCoreRegion}.amazonaws.com` ||
+        endpoint.hostname.endsWith(`.bedrock-agentcore.${agentCoreRegion}.vpce.amazonaws.com`)) ||
       endpoint.origin !== agentCoreEndpoint.replace(/\/$/, "")) {
-    throw new Error("Set the AgentCore Web Search region and its HTTPS interface endpoint DNS name.");
+    throw new Error("Set the AgentCore Web Search region and its matching HTTPS regional or interface endpoint.");
   }
 }
 let agentCoreClient;

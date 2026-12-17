@@ -38,13 +38,13 @@ Install the server dependencies with `npm ci`. Configure the worker with the fol
 | `GIFT_CLAUDE_LITELLM_TOKEN` | Dedicated, budgeted virtual key supplied from the secret store |
 | `GIFT_CLAUDE_SESSION_BUDGET_USD` | Claude Code's estimated model-spend limit for each ACP session. Set `1` for shared Grid live search. |
 | `GIFT_AGENTCORE_WEB_SEARCH_REGION` | AWS Region of the AgentCore endpoint |
-| `GIFT_AGENTCORE_WEB_SEARCH_ENDPOINT` | HTTPS DNS name of the AgentCore interface VPC endpoint |
+| `GIFT_AGENTCORE_WEB_SEARCH_ENDPOINT` | Explicit HTTPS origin of the AgentCore interface VPC endpoint or `https://bedrock-agentcore.<region>.amazonaws.com`. There is no automatic fallback between endpoints. |
 | `GIFT_GRID_LIVE_SUBJECT` | Existing paired account subject, retained for its history and paired-mode fallback |
 | `GIFT_GRID_ALLOW_ALL_USERS` | Set to `1` on the worker and runtime to enable live search for signed-in Grid users with the app scopes |
 | `GIFT_HISTORY_DIR` | Writable history directory, such as `/var/lib/gift-search/runs` |
 | `GIFT_SESSION_DIR` | Writable scratch directory on a pod-local volume, such as `/tmp/gift-search-sessions` |
 
-Give the worker an AWS workload identity with `bedrock-agentcore:InvokeWebSearch` permission on `arn:aws:bedrock-agentcore:<region>:aws:tool/web-search.v1`. The private endpoint carries text searches from the server. Exact retailer pages still use the server's public HTTPS fetcher, and optional SerpApi Google Shopping results still count as leads. The LiteLLM virtual key budget covers model calls. AgentCore search has separate AWS billing.
+Give the worker an AWS workload identity with `bedrock-agentcore:InvokeWebSearch` permission on `arn:aws:bedrock-agentcore:<region>:aws:tool/web-search.v1`. The configured endpoint carries text searches from the server. Exact retailer pages still use the server's public HTTPS fetcher, and optional SerpApi Google Shopping results still count as leads. The LiteLLM virtual key budget covers model calls. AgentCore search has separate AWS billing.
 
 With Claude Code through LiteLLM, each research turn opens separate sessions for the planner, each scout, and the reviewer. Lookup replies stay in the requesting role's session and include only new evidence. The session budget covers the role's initial prompt and its follow-ups together. Sessions close when the role finishes, fails, times out, or is stopped. A new turn or a resumed search starts fresh sessions.
 
