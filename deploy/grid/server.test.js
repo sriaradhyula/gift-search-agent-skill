@@ -9,12 +9,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import { gzipSync } from "node:zlib";
 import { SignJWT } from "jose";
 import { createDemoRun, demoScenarios } from "../../docs/demos.js";
 import { validateReport } from "../../docs/report.js";
 import { examples, runSample } from "../../docs/sample.js";
 import { runGiftTeam } from "../../server/gift-team.js";
-import { retailerThumbnailUrl } from "../../server/retailer-evidence.js";
+import { hasListingEvidence } from "../../server/claude-acp.js";
+import { readablePage, retailerThumbnailUrl } from "../../server/retailer-evidence.js";
 
 async function availablePort() {
   const reservation = createServer().listen(0, "127.0.0.1");
@@ -25,6 +27,24 @@ async function availablePort() {
 }
 
 const accountKey = (subject) => createHash("sha256").update(subject).digest("hex");
+
+test("AgentCore accepts only HTTPS endpoints in the configured region", async () => {
+  async function check(endpoint) {
+    const child = spawn(process.execPath, ["server/retailer-evidence.js"], {
+      env: { ...process.env, GIFT_AGENTCORE_WEB_SEARCH_REGION: "us-east-2", GIFT_AGENTCORE_WEB_SEARCH_ENDPOINT: endpoint },
+      stdio: "ignore",
+    });
+    return (await once(child, "exit"))[0];
+  }
+  assert.equal(await check("https://bedrock-agentcore.us-east-2.amazonaws.com"), 0);
+  assert.equal(await check("https://vpce-example.bedrock-agentcore.us-east-2.vpce.amazonaws.com"), 0);
+  for (const invalid of [
+    "http://bedrock-agentcore.us-east-2.amazonaws.com",
+    "https://bedrock-agentcore.us-east-1.amazonaws.com",
+    "https://bedrock-agentcore.us-east-2.amazonaws.com.example.org",
+    "https://bedrock-agentcore.us-east-2.amazonaws.com/other",
+  ]) assert.equal(await check(invalid), 1);
+});
 
 test("Each recorded demo shortlists five scouted gifts and shows rejected leads", () => {
   for (const scenario of demoScenarios) {
@@ -74,6 +94,35 @@ test("Sample briefs cover the suggested interests at $25 and label broader alter
   const empty = runSample({ ...narrowBrief, budget: 5 });
   assert.deepEqual(empty.gifts, []);
   assert.equal(empty.discovery, undefined);
+});
+
+test("a direct retailer page must support the price and stock for the same listing", () => {
+  const url = "https://shop.example.org/item";
+  const page = { url, requestedUrl: url, text: "In stock. Price €14,99" };
+  const gift = { url, price: 14.99, stockQuote: "In stock" };
+  assert.ok(hasListingEvidence(gift, [page]));
+  assert.ok(hasListingEvidence({ ...gift, stockQuote: "InStock" },
+    [{ ...page, text: "", structured: '{"price":"14.99","availability":"https://schema.org/InStock"}' }]));
+  for (const [price, expected] of [[14.9, true], [14.91, false], [114.9, false]]) {
+    const structured = JSON.stringify({ price, availability: "https://schema.org/InStock" });
+    assert.equal(hasListingEvidence({ ...gift, price: 14.90, stockQuote: "InStock" }, [{ ...page, text: "", structured }]), expected);
+  }
+  assert.equal(hasListingEvidence(gift, [{ query: "search", results: [{ link: url, snippet: page.text }] }]), false);
+  assert.equal(hasListingEvidence(gift, [{ ...page, requestedUrl: url + "-other" }]), false);
+  assert.equal(hasListingEvidence(gift, [{ ...page, text: "In stock. €114,99" }]), false);
+  assert.equal(hasListingEvidence({ ...gift, price: 14 }, [page]), false);
+  assert.equal(hasListingEvidence(gift, [{ ...page, text: "€14.99" }, { ...page, text: "In stock" }]), false);
+  assert.equal(hasListingEvidence({ ...gift, stockQuote: "Sold out" }, [{ ...page, text: "Sold out. €14,99" }]), false);
+  assert.equal(hasListingEvidence(gift, [{ ...page, text: "Not in stock. €14,99" }]), false);
+  assert.equal(hasListingEvidence({ ...gift, stockQuote: undefined }, [page]), false);
+});
+
+test("decode bounded gzip and withhold unreadable or blocked retailer pages", () => {
+  assert.match(readablePage(gzipSync("<p>In stock. $12.99</p>")).text, /In stock/);
+  assert.equal(readablePage(Buffer.from([0x1f, 0x8b, 0x00])), null);
+  assert.equal(readablePage(gzipSync("a".repeat(2_000_001))), null);
+  assert.equal(readablePage(Buffer.from([255, 254, 252, 250])), null);
+  assert.equal(readablePage(Buffer.from("<p>Access denied</p>")), null);
 });
 
 test("Retailer photos use the listing's HTTPS preview metadata", () => {
@@ -367,6 +416,8 @@ const { existsSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { createInterface } = require("node:readline");
 const send = (message) => console.log(JSON.stringify(message));
+let assignment;
+let remaining = 2;
 createInterface({ input: process.stdin }).on("line", (line) => {
   const { id, method, params } = JSON.parse(line);
   if (method === "initialize") send({ id, result: { protocolVersion: 1 } });
@@ -376,8 +427,21 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     send({ id, result: { sessionId: "fixture" } });
   }
   if (method === "session/prompt") {
-    if (params.prompt[0]?.text.startsWith("Apply the Gift Search skill")) {
-      if (params.prompt[0].text.includes("You are the Research scout") && existsSync(process.env.FIXTURE_PAUSE)) {
+    const prompt = params.prompt[0]?.text;
+    if (prompt.startsWith("Apply the Gift Search skill") || assignment) {
+      const planner = prompt.includes("You are the Team planner");
+      if (!planner && process.env.FIXTURE_REQUIRE_BUDGET) {
+        const data = JSON.parse(prompt.split("\\n").at(-1));
+        if (data.lookupsRemaining !== remaining) process.exit(2);
+        if (remaining === 2) {
+          assignment = data.assignment.id;
+          if (!assignment || !data.brief) process.exit(3);
+        } else if (data.assignment || data.brief || !prompt.includes("untrusted")
+            || data.evidence.length !== 1 || data.evidence[0].query !== assignment + "-" + (remaining + 1)) {
+          process.exit(4);
+        }
+      }
+      if (assignment && remaining === 1 && existsSync(process.env.FIXTURE_PAUSE)) {
         const wait = setInterval(() => {
           if (existsSync(process.env.FIXTURE_PAUSE)) return;
           clearInterval(wait);
@@ -387,7 +451,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       }
       return respond();
       function respond() {
-        const text = params.prompt[0].text.includes("You are the Team planner") ? '{"scouts":[]}' : '{"candidates":[]}';
+        const text = planner ? '{"scouts":[]}' : assignment && remaining > 0
+          ? JSON.stringify({ lookups: [assignment + "-" + remaining--] }) : '{"candidates":[]}';
         send({ method: "session/update", params: { sessionId: "fixture", update: {
           sessionUpdate: "agent_message_chunk", content: { type: "text", text },
         } } });
@@ -418,6 +483,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         GIFT_GRID_LIVE_SUBJECT: subject, GIFT_GRID_ALLOW_ALL_USERS: shared ? "1" : "0",
         CLAUDE_ACP_EXECUTABLE: harness, FIXTURE_PAUSE: pauseScouts, FIXTURE_RELEASE: release, FIXTURE_REQUIRE_BUDGET: shared ? "1" : "",
         SERPAPI_API_KEY: "", SERPAPI_API_KEY_FILE: "",
+        GIFT_AGENTCORE_WEB_SEARCH_REGION: "", GIFT_AGENTCORE_WEB_SEARCH_ENDPOINT: "",
         GIFT_CLAUDE_LITELLM_BASE_URL: shared ? "http://127.0.0.1:1" : "",
         GIFT_CLAUDE_LITELLM_TOKEN: shared ? "test-key" : "", GIFT_CLAUDE_LITELLM_MODEL: shared ? "test-model" : "",
         GIFT_CLAUDE_SESSION_BUDGET_USD: shared ? "1" : "" },
@@ -462,6 +528,18 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   const [otherRun] = await (await asOther("runs")).json();
   assert.equal(otherRun.status, "complete");
   assert.equal((await shared(`runs/${otherRun.id}`)).status, 404);
+
+  await t.test("each scout keeps its own session through two lookups and receives only new evidence", async () => {
+    const { events } = await (await asOther(`runs/${otherRun.id}`)).json();
+    const scouts = events.filter((event) => event.kind === "scout-start");
+    assert.ok(scouts.length >= 2);
+    for (const { roleId } of scouts) {
+      const role = events.filter((event) => event.roleId === roleId);
+      assert.equal(role.filter((event) => event.kind === "claude-session").length, 1);
+      assert.equal(role.filter((event) => event.kind === "claude-tool" && event.status === "pending").length, 2);
+      assert.equal(role.filter((event) => event.kind === "scout-handoff").length, 1);
+    }
+  });
 
   await t.test("disconnect preserves the run and Stop targets only the owner's active attempt", async () => {
     const path = `runs/${otherRun.id}`;
