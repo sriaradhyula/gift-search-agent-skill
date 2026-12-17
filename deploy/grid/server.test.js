@@ -207,8 +207,8 @@ async function gridRuntime(t, env = {}) {
     exited.then(([code]) => assert.fail(`Grid runtime exited with status ${code}`)),
   ]);
 
-  function token({ app = "gift-search", scopes = ["gift-search:read"], expiry = "5m", subject = "fixture-user" } = {}) {
-    return new SignJWT({ app_id: app, scp: scopes })
+  function token({ app = "gift-search", scopes = ["gift-search:read"], expiry = "5m", subject = "fixture-user", email } = {}) {
+    return new SignJWT({ app_id: app, scp: scopes, email })
       .setProtectedHeader({ alg: "HS256" })
       .setIssuer(issuer)
       .setAudience("agentic-app:gift-search")
@@ -389,6 +389,93 @@ test("Shared Grid runtime derives the worker account from the signed token", { t
   assert.equal((await request("/api/search", runner, "POST", post)).status, 200);
   assert.equal((await request("/api/runs", await token())).status, 200);
   assert.deepEqual(accounts, [accountKey("other-user"), accountKey("other-user"), accountKey("fixture-user")]);
+});
+
+test("Grid leaderboard authorizes the signed owner through the relay and returns counts only", { timeout: 15000 }, async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "gift-leaderboard-"));
+  const history = join(root, "history");
+  const email = "owner@example.test";
+  const relayToken = randomBytes(32).toString("hex");
+  const relayFile = join(root, "relay-token");
+  await writeFile(relayFile, relayToken, { mode: 0o600 });
+  const port = await availablePort();
+  const env = {
+    GIFT_GRID_LIVE_SUBJECT: "fixture-user", GIFT_GRID_ALLOW_ALL_USERS: "1",
+    GIFT_HISTORY_DIR: history, GIFT_SESSION_DIR: join(root, "sessions"), PORT: String(port),
+    HOME: root, SERPAPI_API_KEY: "", SERPAPI_API_KEY_FILE: "",
+    GIFT_CLAUDE_LITELLM_BASE_URL: "http://127.0.0.1:1", GIFT_CLAUDE_LITELLM_TOKEN: "test-key",
+    GIFT_CLAUDE_LITELLM_MODEL: "test-model", GIFT_CLAUDE_SESSION_BUDGET_USD: "1",
+  };
+  const children = [];
+  function start(args, settings) {
+    const child = spawn(process.execPath, args, { env: { ...process.env, ...settings } });
+    children.push({ child, exit: once(child, "exit") });
+    return child;
+  }
+  t.after(async () => {
+    for (const { child, exit } of children) {
+      child.kill();
+      await exit;
+    }
+    await rm(root, { recursive: true, force: true });
+  });
+  const engine = start(["server/index.js", "--claude-acp"], env);
+  await once(engine.stdout, "data");
+  const relayPort = await availablePort();
+  const origin = `http://127.0.0.1:${relayPort}`;
+  start(["deploy/grid/worker-relay.js"], { PORT: env.PORT, GIFT_GRID_RELAY_TOKEN_FILE: relayFile,
+    GIFT_GRID_RELAY_PORT: String(relayPort) });
+  const path = "/api/admin/leaderboard";
+  const spoof = { headers: { "x-gift-grid-account": accountKey("fixture-user"), "x-gift-grid-admin": "1", "x-user-email": email } };
+  const options = {
+    GIFT_GRID_LIVE_SUBJECT: env.GIFT_GRID_LIVE_SUBJECT, GIFT_GRID_ALLOW_ALL_USERS: "1",
+    GIFT_GRID_LIVE_TOKEN: relayToken, GIFT_GRID_LIVE_WORKER: origin, GIFT_GRID_BROWSER_ORIGIN: "https://grid.example.test",
+  };
+  const { request, token } = await gridRuntime(t, { ...options, GIFT_GRID_ADMIN_EMAIL: email });
+  for (let attempt = 0; ; attempt++) {
+    try {
+      assert.equal((await fetch(origin + path, spoof)).status, 401);
+      break;
+    } catch (error) {
+      if (error.cause?.code !== "ECONNREFUSED" || attempt >= 40) throw error;
+      await delay(25);
+    }
+  }
+  const direct = `http://127.0.0.1:${port}${path}`;
+  assert.equal((await fetch(direct, { headers: { "x-gift-grid-account": accountKey("fixture-user") } })).status, 403);
+  assert.equal((await fetch(direct, { headers: { ...spoof.headers, "x-gift-grid-account": accountKey("other") } })).status, 403);
+  assert.equal((await request(path)).status, 401);
+  assert.equal((await request(path, await token({ email, expiry: 1 }))).status, 401);
+  assert.equal((await request(path, await token({ email, scopes: [] }))).status, 403);
+  for (const claims of [{}, { email: "other@example.test" }, { email, subject: "other" }, { email: [email] }]) {
+    const guest = await token(claims);
+    assert.equal((await request(path + "?admin=1", guest, "GET", spoof)).status, 403);
+    assert.equal((await (await request("/api/config", guest, "GET", spoof)).json()).leaderboard, undefined);
+  }
+  const disabled = await gridRuntime(t, { ...options, GIFT_GRID_ADMIN_EMAIL: "" });
+  assert.equal((await disabled.request(path, await disabled.token({ email }))).status, 403);
+  const owner = await token({ email: email.toUpperCase() });
+  assert.equal((await (await request("/api/config", owner)).json()).leaderboard, true);
+  assert.deepEqual((await (await request(path, owner)).json()).rows, []);
+  const records = [
+    ["fixture-user", 1, 0], ["other", 2, 1], ["other", 3, 0], ["fixture-user", 1, 3],
+  ];
+  for (const [subject, number, gifts] of records) {
+    const dir = join(history, "grid", accountKey(subject));
+    await mkdir(dir, { recursive: true });
+    const id = "00000000-0000-4000-8000-00000000000" + number;
+    await writeFile(join(dir, id + ".json"), JSON.stringify({
+      id, version: 1, brief: { interests: "private" }, events: [], committedEvents: 0,
+      report: { gifts: Array(gifts).fill({ name: "private" }), leads: [{}] },
+    }));
+  }
+  const result = await request("/apps/gift-search" + path, owner);
+  assert.match(result.headers.get("cache-control"), /no-store/);
+  const { asOf, ...counts } = await result.json();
+  assert.ok(Number.isFinite(Date.parse(asOf)));
+  assert.deepEqual(counts, { rows: [{ searches: 2, gifts: 1 }, { searches: 1, gifts: 3 }] });
+  await rm(join(history, "grid", accountKey("other")), { recursive: true });
+  assert.deepEqual((await (await request(path, owner)).json()).rows, [{ searches: 1, gifts: 3 }]);
 });
 
 test("Managed worker clears only its saved runs and scratch files while idle", { timeout: 10_000 }, async (t) => {

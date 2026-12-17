@@ -474,6 +474,17 @@ dialog p:not(.card-category) { margin-top: 10px; line-height: 1.5; }
 #link-inspection-host { font-weight: 740; }
 #link-inspection-url { display: block; margin-top: 5px; padding: 9px; border-radius: 6px; background: var(--wash); overflow-wrap: anywhere; }
 .close-button { position: absolute; top: 12px; right: 12px; width: 32px; height: 32px; border: 0; border-radius: 50%; background: var(--wash); color: var(--ink); font-size: 1.3rem; }
+#leaderboard { width: min(600px, calc(100% - 24px)); padding: clamp(16px, 4vw, 28px); overscroll-behavior: contain; }
+#leaderboard::backdrop { overflow: hidden; overscroll-behavior: contain; }
+#leaderboard-title { font-size: 1.85rem; letter-spacing: -.04em; padding-right: 32px; }
+#leaderboard p, #leaderboard-status { color: var(--muted); font-size: .88rem; line-height: 1.5; }
+.leaderboard-controls { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-block: 16px; }
+#leaderboard-results { max-block-size: 50dvh; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+#leaderboard table { inline-size: 100%; border-spacing: 0; font-size: .9rem; font-variant-numeric: tabular-nums; }
+#leaderboard :is(th, td) { padding: 10px clamp(6px, 2vw, 14px); text-align: end; }
+#leaderboard :is(th, td):first-child { text-align: start; }
+#leaderboard thead th { position: sticky; inset-block-start: 0; background: var(--wash); color: var(--green); }
+#leaderboard tbody tr + tr > * { border-top: 1px solid var(--line); }
 #share-dialog { width: min(540px, calc(100% - 32px)); }
 #refine-dialog { width: min(520px, calc(100% - 32px)); }
 .refine-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
@@ -623,6 +634,7 @@ dialog p:not(.card-category) { margin-top: 10px; line-height: 1.5; }
         <h1 id="page-title">Find <em>the gift.</em></h1>
         <p>Creative gifts for White Elephant, Secret Santa, and family.</p>
         <a class="secondary install-skill" href="https://sriaradhyula.github.io/gift-search-agent-skill/#claude-install-title" target="_blank" rel="noopener noreferrer">Install Gift Search Skill in your Claude Code <span aria-hidden="true">↗</span></a>
+        <button type="button" class="secondary install-skill" id="open-leaderboard" aria-haspopup="dialog" hidden>Leaderboard</button>
       </div>
     </section>
     <section id="demo-controls" class="demo-controls" aria-labelledby="demo-title" hidden>
@@ -854,6 +866,22 @@ dialog p:not(.card-category) { margin-top: 10px; line-height: 1.5; }
       <button id="refine-search" class="chat-link refine-search" type="button" hidden>Refine search</button>
     </form>
   </aside>
+  <dialog id="leaderboard" aria-labelledby="leaderboard-title">
+    <form method="dialog"><button class="close-button" aria-label="Close leaderboard" autofocus>×</button></form>
+    <h1 id="leaderboard-title">Gift Search leaderboard</h1>
+    <p>Each row represents one anonymous account in this environment. Totals include all saved searches, even unfinished ones.</p>
+    <div class="leaderboard-controls">
+      <span id="leaderboard-status" role="status"></span>
+      <button class="secondary" type="button" id="refresh-leaderboard">Refresh</button>
+    </div>
+    <div id="leaderboard-results" role="region" tabindex="0" aria-label="Anonymous rankings" hidden>
+      <table>
+        <caption class="sr-only">Accounts ranked by searches, then verified gifts found</caption>
+        <thead><tr><th scope="col">Rank</th><th scope="col">Searches</th><th scope="col">Verified gifts found</th></tr></thead>
+        <tbody id="leaderboard-rows"></tbody>
+      </table>
+    </div>
+  </dialog>
   <dialog id="refine-dialog" aria-labelledby="refine-title">
     <form id="refine-form" autocomplete="off">
       <h2 id="refine-title">Refine search</h2>
@@ -3118,6 +3146,72 @@ select("download").addEventListener("click", () => downloadFile(JSON.stringify(r
 select("download-memory").addEventListener("click", () => downloadFile(researchMemory(), "memory.md", "text/markdown;charset=utf-8"));
 enableShareResults(() => ({ report, gifts: sortedGifts() }), downloadFile);
 
+function enableLeaderboard() {
+  const open = select("open-leaderboard");
+  const panel = select("leaderboard");
+  const refresh = select("refresh-leaderboard");
+  const status = select("leaderboard-status");
+  const results = select("leaderboard-results");
+  const body = select("leaderboard-rows");
+  let pending;
+  function clear() {
+    pending?.abort();
+    results.hidden = true;
+    body.replaceChildren();
+    status.textContent = "";
+  }
+  async function load() {
+    clear();
+    const controller = pending = new AbortController();
+    refresh.disabled = true;
+    status.textContent = "Loading saved searches…";
+    try {
+      const response = await fetch(liveApi("admin/leaderboard"), {
+        cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+      });
+      if (response.status === 401 || response.status === 403) {
+        panel.close();
+        open.hidden = true;
+        return;
+      }
+      if (!response.ok) throw new Error("Usage unavailable");
+      const { rows, asOf } = await response.json();
+      if (controller.signal.aborted) return;
+      const updated = new Date(asOf).toLocaleString();
+      if (!rows.length) {
+        status.textContent = `No saved searches as of ${updated}.`;
+        return;
+      }
+      let searches = 0;
+      let gifts = 0;
+      const entries = rows.map((row, index) => {
+        searches += row.searches;
+        gifts += row.gifts;
+        const tr = element("tr");
+        const rank = element("th", "", String(index + 1));
+        rank.scope = "row";
+        tr.append(rank, element("td", "", row.searches.toLocaleString()), element("td", "", row.gifts.toLocaleString()));
+        return tr;
+      });
+      body.replaceChildren(...entries);
+      results.hidden = false;
+      status.textContent = `${searches.toLocaleString()} searches · ${gifts.toLocaleString()} verified gifts · Updated ${updated}`;
+    } catch {
+      if (!controller.signal.aborted) status.textContent = "Could not load saved searches. Try Refresh.";
+    } finally {
+      if (pending === controller) refresh.disabled = false;
+    }
+  }
+  open.hidden = false;
+  open.addEventListener("click", () => {
+    panel.showModal();
+    void load();
+  });
+  refresh.addEventListener("click", load);
+  panel.addEventListener("close", clear);
+  window.addEventListener("pagehide", () => panel.close());
+}
+
 async function checkLiveAvailability() {
   // A static site can omit this endpoint. An HTML fallback also leaves the demo available.
   if (!gridMount && !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) return;
@@ -3126,6 +3220,7 @@ async function checkLiveAvailability() {
     if (!response.ok || !response.headers.get("Content-Type")?.includes("application/json")) return;
     const config = await response.json();
     liveReady = config.live === true;
+    if (gridMount && liveReady && config.leaderboard === true) enableLeaderboard();
     wipeEnabled = Boolean(gridMount) && liveReady && config.sessionWipe === true;
     if (config.claude === true) {
       harnessMode = true;

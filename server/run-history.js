@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { gridStorageKey } from "./grid-session.js";
+import { gridAccountPattern, gridStorageKey } from "./grid-session.js";
 
 const historyRoot = resolve(process.env.GIFT_HISTORY_DIR?.trim() || join(homedir(), ".local", "state", "gift-search", "runs"));
 const runIdPattern = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
@@ -94,6 +94,26 @@ export function runSummary(record, activeRunId) {
     status: status === "running" && id !== activeRunId ? "interrupted" : status,
     completedTurns, createdAt, updatedAt, gifts: record.report.gifts.length,
   };
+}
+
+// Read one record at a time. No identifiers or search content leave the worker.
+export async function gridLeaderboard() {
+  const rows = [];
+  const root = join(historyRoot, "grid");
+  for (const dir of await readdir(root, { withFileTypes: true })) {
+    if (!dir.isDirectory() || !gridAccountPattern.test(dir.name)) continue;
+    const counts = { searches: 0, gifts: 0 };
+    for (const file of await readdir(join(root, dir.name), { withFileTypes: true })) {
+      if (!file.isFile() || !runFile(file.name)) continue;
+      const run = await loadRun(file.name.slice(0, -5), dir.name);
+      if (!run) continue; // A wipe may remove a run between enumeration and reading.
+      counts.searches++;
+      counts.gifts += run.report.gifts.length;
+    }
+    if (counts.searches) rows.push(counts);
+  }
+  rows.sort((a, b) => b.searches - a.searches || b.gifts - a.gifts);
+  return { rows, asOf: new Date().toISOString() };
 }
 
 export async function listRuns(activeRunId, account) {

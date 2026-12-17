@@ -945,6 +945,72 @@ select("download").addEventListener("click", () => downloadFile(JSON.stringify(r
 select("download-memory").addEventListener("click", () => downloadFile(researchMemory(), "memory.md", "text/markdown;charset=utf-8"));
 enableShareResults(() => ({ report, gifts: sortedGifts() }), downloadFile);
 
+function enableLeaderboard() {
+  const open = select("open-leaderboard");
+  const panel = select("leaderboard");
+  const refresh = select("refresh-leaderboard");
+  const status = select("leaderboard-status");
+  const results = select("leaderboard-results");
+  const body = select("leaderboard-rows");
+  let pending;
+  function clear() {
+    pending?.abort();
+    results.hidden = true;
+    body.replaceChildren();
+    status.textContent = "";
+  }
+  async function load() {
+    clear();
+    const controller = pending = new AbortController();
+    refresh.disabled = true;
+    status.textContent = "Loading saved searches…";
+    try {
+      const response = await fetch(liveApi("admin/leaderboard"), {
+        cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+      });
+      if (response.status === 401 || response.status === 403) {
+        panel.close();
+        open.hidden = true;
+        return;
+      }
+      if (!response.ok) throw new Error("Usage unavailable");
+      const { rows, asOf } = await response.json();
+      if (controller.signal.aborted) return;
+      const updated = new Date(asOf).toLocaleString();
+      if (!rows.length) {
+        status.textContent = `No saved searches as of ${updated}.`;
+        return;
+      }
+      let searches = 0;
+      let gifts = 0;
+      const entries = rows.map((row, index) => {
+        searches += row.searches;
+        gifts += row.gifts;
+        const tr = element("tr");
+        const rank = element("th", "", String(index + 1));
+        rank.scope = "row";
+        tr.append(rank, element("td", "", row.searches.toLocaleString()), element("td", "", row.gifts.toLocaleString()));
+        return tr;
+      });
+      body.replaceChildren(...entries);
+      results.hidden = false;
+      status.textContent = `${searches.toLocaleString()} searches · ${gifts.toLocaleString()} verified gifts · Updated ${updated}`;
+    } catch {
+      if (!controller.signal.aborted) status.textContent = "Could not load saved searches. Try Refresh.";
+    } finally {
+      if (pending === controller) refresh.disabled = false;
+    }
+  }
+  open.hidden = false;
+  open.addEventListener("click", () => {
+    panel.showModal();
+    void load();
+  });
+  refresh.addEventListener("click", load);
+  panel.addEventListener("close", clear);
+  window.addEventListener("pagehide", () => panel.close());
+}
+
 async function checkLiveAvailability() {
   // A static site can omit this endpoint. An HTML fallback also leaves the demo available.
   if (!gridMount && !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) return;
@@ -953,6 +1019,7 @@ async function checkLiveAvailability() {
     if (!response.ok || !response.headers.get("Content-Type")?.includes("application/json")) return;
     const config = await response.json();
     liveReady = config.live === true;
+    if (gridMount && liveReady && config.leaderboard === true) enableLeaderboard();
     wipeEnabled = Boolean(gridMount) && liveReady && config.sessionWipe === true;
     if (config.claude === true) {
       harnessMode = true;
