@@ -198,6 +198,7 @@ export async function runGiftTeam(brief, {
         if (!candidates.length) post(turn, role, "No new leads this turn.", "update");
         return candidates;
       } catch (error) {
+        signal?.throwIfAborted();
         onEvent({ kind: "scout-failure", role: role.name, roleId: role.id, turn });
         post(turn, role, "Unavailable this turn.", "error");
         throw error;

@@ -55,7 +55,7 @@ The skill creates an HTML dashboard after each search, tries to open it in your 
 2. The scouts search in parallel and post their leads to shared research memory.
 3. A reviewer checks price, stock, and shipping. The next turn uses that feedback to refine the shortlist.
 
-Watch the handoffs in **Multi-agent Collaboration** and resume a previous search from **Search history**.
+Watch the handoffs in **Multi-agent Collaboration**. Saved searches keep running if the browser disconnects. Open **Search history**, select a run, and click **Load run** to see its results or wait for it to finish. **Stop** cancels the active search and keeps completed turns available to resume.
 
 Use **Refine search** in chat to review a new focus, edit the brief, and run another verified research turn.
 

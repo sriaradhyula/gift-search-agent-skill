@@ -2227,7 +2227,7 @@ let loadedRun;
 let displayedRunId;
 let refinementSource;
 const harnessOptions = new Map();
-let runAbort;
+let activeSearch;
 let lastRun;
 let budgetBeforeComparison;
 
@@ -2630,7 +2630,10 @@ function updateTeamActions() {
   searchMode.disabled = demoMode.disabled = running || loadingRun;
   select("demo-scenarios").disabled = runDemo.disabled = select("replay-run").disabled = running;
   select("replay-run").hidden = demoMode.checked || !lastRun?.events.length;
-  select("stop-run").hidden = !runAbort;
+  const stop = select("stop-run");
+  stop.hidden = !activeSearch;
+  stop.disabled = Boolean(activeSearch?.stopping);
+  stop.textContent = activeSearch?.stopping ? "Stopping…" : "Stop";
   savedRuns.disabled = running || loadingRun || !savedRuns.options.length;
   select("load-run").disabled = savedRuns.disabled;
   select("resume-run").hidden = !loadedRun || !searchesLive();
@@ -2641,7 +2644,25 @@ function updateTeamActions() {
   select("refine-search").disabled = running || loadingRun;
 }
 
-select("stop-run").addEventListener("click", () => runAbort?.abort());
+select("stop-run").addEventListener("click", async () => {
+  const search = activeSearch;
+  if (!search || search.stopping) return;
+  search.stopping = true;
+  updateTeamActions();
+  try {
+    const response = await fetch(liveApi("search"), {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "stop", targetRunId: search.id, attemptId: search.attemptId }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok || !(await response.json()).stopping) throw new Error("Stop unavailable");
+  } catch {
+    if (activeSearch !== search) return;
+    search.stopping = false;
+    updateTeamActions();
+    message("Could not confirm Stop. Try again or check Search history.");
+  }
+});
 
 function selectedHarness(id = harnessChoice.value) {
   return harnessOptions.get(id) ?? { id: "claude", label: "Claude Code" };
@@ -2657,7 +2678,7 @@ function restoreTimeline(label, events, harness) {
 }
 
 async function readHistory(path) {
-  const response = await fetch(path, { cache: "no-store" });
+  const response = await fetch(path, { cache: "no-store", signal: AbortSignal.timeout(15_000) });
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || "Could not load saved runs.");
   return data;
@@ -2670,16 +2691,62 @@ async function refreshHistory(preferred = savedRuns.value) {
     const runs = await readHistory(liveApi("runs"));
     const formatDate = new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "short" });
     savedRuns.replaceChildren(...runs.map((run) => new Option(
-      [run.recipient, run.occasion, selectedHarness(run.harness).label, formatDate.format(new Date(run.updatedAt))].filter(Boolean).join(" · "),
+      [run.status, run.recipient, run.occasion, selectedHarness(run.harness).label, formatDate.format(new Date(run.updatedAt))].filter(Boolean).join(" · "),
       run.id,
     )));
     if (runs.some(({ id }) => id === preferred)) savedRuns.value = preferred;
-    if (!loadedRun) status.textContent = runs.length ? "" : "No saved research runs yet.";
+    const active = runs.find((run) => run.status === "running");
+    if (active && !running && !loadedRun) {
+      savedRuns.value = active.id;
+      select("search-history").open = true;
+      status.textContent = "Search in progress. Load the run to see results when ready or to stop it.";
+    } else if (!loadedRun) status.textContent = runs.length ? "" : "No saved research runs yet.";
   } catch {
     status.textContent = "Could not load saved runs.";
   } finally {
     updateTeamActions();
   }
+}
+
+window.addEventListener("online", () => {
+  if (!running && !loadingRun) void refreshHistory();
+});
+
+async function followSavedRun(saved) {
+  const status = select("history-status");
+  const path = liveApi(`runs/${encodeURIComponent(saved.id)}`);
+  if (saved.status === "running") {
+    const harness = selectedHarness(saved.harness);
+    restoreTimeline(`Research in progress · ${harness.label}`, saved.events, harness);
+    showReportBrief(saved.report.brief, saved.refinementFocus);
+    showReport(saved.report, { runId: saved.id, visible: saved.completedTurns > 0 });
+    status.textContent = "Search in progress. Results will appear here when ready.";
+    if (saved.attemptId && !activeSearch) {
+      activeSearch = { id: saved.id, attemptId: saved.attemptId };
+    }
+    setRunning(true);
+    while (saved.status === "running") {
+      if (activeSearch && activeSearch.attemptId !== saved.attemptId) {
+        message("This search has restarted. Load the latest run from Search history.");
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      saved = await readHistory(path);
+    }
+  }
+  openReport(saved.report, saved);
+  loadedRun = saved;
+  if (harnessOptions.get(saved.harness)?.available) harnessChoice.value = saved.harness;
+  updateChatVisibility();
+  const harness = selectedHarness(saved.harness);
+  restoreTimeline(`Saved ${harness.label} run`, saved.events, harness);
+  if (saved.status === "complete") finishTeam(saved.report.gifts.length);
+  else stopTeam();
+  lastRun = { id: saved.id, events: saved.events, report: saved.report, harness, completed: saved.status === "complete" };
+  const summary = `${saved.completedTurns} ${saved.completedTurns === 1 ? "turn" : "turns"} saved.`;
+  status.textContent = saved.status === "complete" ? summary : `Search ${saved.status}. ${summary} Continue from the last completed turn.`;
+  select("additional-turns").value = "1";
+  message();
 }
 
 select("load-run").addEventListener("click", async () => {
@@ -2688,25 +2755,14 @@ select("load-run").addEventListener("click", async () => {
   updateTeamActions();
   try {
     const saved = await readHistory(liveApi(`runs/${encodeURIComponent(savedRuns.value)}`));
-    openReport(saved.report, saved);
-    loadedRun = saved;
-    if (harnessOptions.get(saved.harness)?.available) harnessChoice.value = saved.harness;
-    updateChatVisibility();
-    const harness = selectedHarness(saved.harness);
-    restoreTimeline(`Saved ${harness.label} run`, saved.events, harness);
-    if (saved.status === "complete") finishTeam(saved.report.gifts.length);
-    else if (saved.status !== "running") stopTeam();
-    lastRun = { id: saved.id, events: saved.events, report: saved.report, harness, completed: saved.status === "complete" };
-    const summary = `${saved.completedTurns} ${saved.completedTurns === 1 ? "turn" : "turns"} saved.`;
-    select("history-status").textContent = saved.status === "running" ? "This run is still active."
-      : `${summary}${saved.status === "complete" ? "" : " Continue from the last completed turn."}`;
-    select("additional-turns").value = "1";
-    message();
+    await followSavedRun(saved);
   } catch (error) {
-    message(error.message);
+    message(running ? "Connection lost. Check Search history when you reconnect." : error.message);
   } finally {
+    activeSearch = undefined;
     loadingRun = false;
-    updateTeamActions();
+    setRunning(false);
+    void refreshHistory();
   }
 });
 
@@ -2742,9 +2798,9 @@ form.addEventListener("submit", async (event) => {
 async function startSearch(body, saved) {
   const harness = selectedHarness(saved?.harness ?? body.harness);
   let runId = saved?.id;
+  let completed;
   const events = saved?.events.slice(0, saved.committedEvents) ?? [];
   message();
-  if (harnessMode) runAbort = new AbortController();
   setRunning(true);
   if (harnessMode) restoreTimeline(`Live ${harness.label} run`, events, harness);
   try {
@@ -2752,14 +2808,21 @@ async function startSearch(body, saved) {
       method: "POST",
       headers: { "Content-Type": "application/json", ...(harnessMode && { Accept: "application/x-ndjson" }) },
       body: JSON.stringify(body),
-      signal: runAbort?.signal,
     });
     if (harnessMode && response.ok) {
-      let completed;
       await consumeEvents(response, (event) => {
         if (event.kind === "report") completed = validateReport(event.report);
-        else if (event.kind === "run-started") runId = event.id;
-        else {
+        else if (event.kind === "run-started") {
+          runId = event.id;
+          if (event.attemptId) {
+            activeSearch = { id: runId, attemptId: event.attemptId };
+            updateTeamActions();
+            select("search-history").open = true;
+            select("history-status").textContent = "You can leave this page and return to Search history for results.";
+          }
+        } else if (event.kind === "stopped") {
+          throw new Error("Search stopped.");
+        } else {
           events.push(event);
           showTeamEvent(event);
         }
@@ -2778,16 +2841,28 @@ async function startSearch(body, saved) {
       showReport(validateReport(result));
     }
   } catch (error) {
-    if (harnessMode) stopTeam();
-    if (!runAbort?.signal.aborted) message(error.message || "Live search could not finish.");
+    if (activeSearch && historyEnabled) {
+      try {
+        const current = await readHistory(liveApi(`runs/${encodeURIComponent(runId)}`));
+        await followSavedRun(current);
+        if (current.status === "failed") message(error.message);
+      } catch {
+        message("Connection lost. Check Search history when you reconnect.");
+      }
+    } else {
+      if (harnessMode && error instanceof TypeError) {
+        message("Connection lost. Check Search history before starting another search.");
+      } else {
+        if (harnessMode) stopTeam();
+        message(error.message || "Live search could not finish.");
+      }
+    }
   } finally {
-    const stopped = runAbort?.signal.aborted;
-    runAbort = undefined;
-    if ((saved || body.refinement) && runId && historyEnabled) {
+    activeSearch = undefined;
+    if (completed && (saved || body.refinement) && runId && historyEnabled) {
       try {
         loadedRun = await readHistory(liveApi(`runs/${encodeURIComponent(runId)}`));
-        if (stopped && loadedRun.status === "running") loadedRun.status = "stopped";
-        if (loadedRun.status !== "running") select("history-status").textContent = `${loadedRun.completedTurns} turns saved.`;
+        select("history-status").textContent = `${loadedRun.completedTurns} turns saved.`;
       } catch {
         // The currently loaded checkpoint can still be retried.
       }
@@ -2914,7 +2989,7 @@ function chatContext() {
     research: {
       runId: displayedRunId,
       activeTurn: select("team-turn").hidden ? null : select("team-turn").textContent,
-      inProgress: Boolean(runAbort),
+      inProgress: Boolean(activeSearch),
       handoffs: recentResearchNotes(),
     },
     latestShortlist: {

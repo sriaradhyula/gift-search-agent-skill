@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import { giftThumbnailKey, validBrief } from "../skills/gift-search/scripts/report.mjs";
@@ -107,6 +108,23 @@ async function handleSearch(request, response, session) {
     return sendJson(response, 403, { error: "Open the local dashboard to search." });
   }
   if (!liveEnabled) return sendJson(response, 503, { error: "Start with npm start for Claude Code, or set OPENAI_API_KEY and run npm run start:openai." });
+  let body;
+  try {
+    body = await readJson(request, 8192);
+    if (!body || typeof body !== "object") throw new Error("Invalid input");
+  } catch {
+    if (!response.destroyed) sendJson(response, 400, { error: "Enter a valid brief with a recipient, region, and budget." });
+    return;
+  }
+  if (body.action === "stop") {
+    // A resumed search reuses its run ID. Only the owning account and current attempt can stop it.
+    const active = session.activeSearch;
+    if (!active?.controller || active.id !== body.targetRunId || active.attemptId !== body.attemptId) {
+      return sendJson(response, 404, { error: "This search is no longer active." });
+    }
+    active.controller.abort();
+    return sendJson(response, 202, { stopping: true });
+  }
   if (searching) return sendJson(response, 409, { error: allGridUsers
     ? "The Grid search worker is busy. Try again in a moment."
     : "Wait for the current research run to finish." });
@@ -115,16 +133,9 @@ async function handleSearch(request, response, session) {
   let sendEvent;
   let record;
   let pendingEvents = [];
+  const controller = new AbortController();
   searching = true;
   try {
-    let body;
-    try {
-      body = await readJson(request, 8192);
-      if (!body || typeof body !== "object") throw new Error("Invalid input");
-    } catch {
-      if (!response.destroyed) sendJson(response, 400, { error: "Enter a valid brief with a recipient, region, and budget." });
-      return;
-    }
     const { researchTurns = 1, runId, refinement } = body;
     const refining = refinement !== undefined;
     let brief;
@@ -161,20 +172,24 @@ async function handleSearch(request, response, session) {
         return sendJson(response, 503, { error: `${harnesses[harness].label} is unavailable on this computer.` });
       }
     }
-    const controller = new AbortController();
-    response.once("close", () => controller.abort());
     const signal = controller.signal;
-    if (response.destroyed) return;
-    if (useHarnesses) {
+    // Saved research belongs to the session. Only unsaved requests depend on the connection.
+    if (!useHarnesses) {
+      if (response.destroyed) return;
+      response.once("close", () => controller.abort());
+    } else {
       record = prior ?? newRun(brief, harness, liveReport(brief, [], []));
       record.status = "running";
       // Keep the completed turns and replace any partial attempt at the next turn.
       record.events = record.events.slice(0, record.committedEvents);
-      session.activeRunId = record.id;
+      session.activeSearch = { id: record.id, attemptId: randomUUID(), controller };
       await saveRun(record, account);
     }
-    if (stream) sendEvent = startStream(response);
-    if (record) sendEvent?.({ kind: "run-started", id: record.id, harness, completedTurns: record.completedTurns });
+    if (stream && !response.destroyed) sendEvent = startStream(response);
+    if (record) sendEvent?.({
+      kind: "run-started", id: record.id, attemptId: session.activeSearch.attemptId,
+      harness, completedTurns: record.completedTurns,
+    });
     const onEvent = (event) => {
       logActivity(event);
       if (record) pendingEvents.push(structuredClone(event));
@@ -198,29 +213,34 @@ async function handleSearch(request, response, session) {
         },
       })
       : await searchGifts(brief, { apiKey, serpApiKey, model, signal });
+    signal.throwIfAborted();
     if (record) {
+      session.activeSearch.controller = null;
       record.report = report;
       record.status = "complete";
       record.events.push(...pendingEvents);
       pendingEvents = [];
       await saveRun(record, account);
     }
+    if (response.destroyed) return;
     if (stream) {
       sendEvent({ kind: "report", report, ...(record && { id: record.id }) });
       response.end();
     } else sendJson(response, 200, report);
   } catch (error) {
     if (record) {
-      record.status = response.destroyed ? "stopped" : "failed";
+      if (session.activeSearch) session.activeSearch.controller = null;
+      record.status = controller.signal.aborted ? "stopped" : "failed";
       record.events.push(...pendingEvents);
       await saveRun(record, account).catch(() => console.warn("Could not save the latest research history."));
     }
     if (!response.destroyed) {
       if (useHarnesses) {
         if (stream && response.headersSent) {
-          sendEvent({ kind: "error", error: error.message });
+          sendEvent(record?.status === "stopped" ? { kind: "stopped" } : { kind: "error", error: error.message });
           response.end();
-        } else sendJson(response, 502, { error: error.message });
+        } else if (record?.status === "stopped") sendJson(response, 409, { error: "Search stopped." });
+        else sendJson(response, 502, { error: error.message });
         return;
       }
       const diagnostic = /^(Search provider (returned HTTP \d+\.|did not finish the response\.|returned no usable research\.))$/.test(error.message)
@@ -229,7 +249,7 @@ async function handleSearch(request, response, session) {
     }
   } finally {
     searching = false;
-    session.activeRunId = null;
+    session.activeSearch = null;
   }
 }
 
@@ -274,7 +294,8 @@ async function handleChat(request, response, account) {
   response.end();
 }
 
-async function handleHistory(request, response, id, { account, activeRunId }) {
+async function handleHistory(request, response, id, { account, activeSearch }) {
+  const activeRunId = activeSearch?.id;
   if (!useHarnesses) return sendJson(response, 404, { error: "Search history is unavailable." });
   if (request.method !== "GET") return sendJson(response, 405, { error: "Use GET to read search history." });
   if (!localOrigin(request)) return sendJson(response, 403, { error: "Open the local dashboard to read history." });
@@ -298,6 +319,7 @@ async function handleHistory(request, response, id, { account, activeRunId }) {
     if (!record) return sendJson(response, 404, { error: "The saved run was not found." });
     return sendJson(response, 200, {
       ...runSummary(record, activeRunId), report: record.report, events: record.events, committedEvents: record.committedEvents,
+      ...(record.status === "running" && id === activeRunId && { attemptId: activeSearch.attemptId }),
       ...(record.refinementFocus && { refinementFocus: record.refinementFocus }),
     });
   } catch {
@@ -325,7 +347,7 @@ async function handleWipe(request, response, session) {
 }
 
 async function handleSession(request, response, path, account) {
-  const session = activeSessions.get(account) ?? { account, activeRunId: null, wiping: false, requests: 0 };
+  const session = activeSessions.get(account) ?? { account, activeSearch: null, wiping: false, requests: 0 };
   activeSessions.set(account, session);
   try {
     if (path === "/api/session/wipe") return await handleWipe(request, response, session);
