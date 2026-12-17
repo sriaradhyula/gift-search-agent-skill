@@ -19,7 +19,9 @@ const server = createServer((request, response) => {
   if (!isLiveRoute(request.method, path)) return replyJson(response, 404, { error: "Unknown worker route." });
   const gridAccount = request.headers["x-gift-grid-account"];
   if (!gridAccountPattern.test(gridAccount ?? "")) return replyJson(response, 403, { error: "A Grid account is required." });
-  forwardLiveRequest(request, response, target, { path, gridAccount });
+  const admin = request.headers["x-gift-grid-admin"] === "1";
+  if (path === "/api/admin/leaderboard" && !admin) return replyJson(response, 403, { error: "Access denied." });
+  forwardLiveRequest(request, response, target, { path, gridAccount, admin });
 });
 
 server.listen(relayPort, "0.0.0.0");

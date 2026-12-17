@@ -48,6 +48,7 @@
         <h1 id="page-title">Find <em>the gift.</em></h1>
         <p>Creative gifts for White Elephant, Secret Santa, and family.</p>
         <a class="secondary install-skill" href="https://sriaradhyula.github.io/gift-search-agent-skill/#claude-install-title" target="_blank" rel="noopener noreferrer">Install Gift Search Skill in your Claude Code <span aria-hidden="true">↗</span></a>
+        <button type="button" class="secondary install-skill" id="open-leaderboard" aria-haspopup="dialog" hidden>Leaderboard</button>
       </div>
     </section>
     <section id="demo-controls" class="demo-controls" aria-labelledby="demo-title" hidden>
@@ -279,6 +280,22 @@
       <button id="refine-search" class="chat-link refine-search" type="button" hidden>Refine search</button>
     </form>
   </aside>
+  <dialog id="leaderboard" aria-labelledby="leaderboard-title">
+    <form method="dialog"><button class="close-button" aria-label="Close leaderboard" autofocus>×</button></form>
+    <h1 id="leaderboard-title">Gift Search leaderboard</h1>
+    <p>Each row represents one anonymous account in this environment. Totals include all saved searches, even unfinished ones.</p>
+    <div class="leaderboard-controls">
+      <span id="leaderboard-status" role="status"></span>
+      <button class="secondary" type="button" id="refresh-leaderboard">Refresh</button>
+    </div>
+    <div id="leaderboard-results" role="region" tabindex="0" aria-label="Anonymous rankings" hidden>
+      <table>
+        <caption class="sr-only">Accounts ranked by searches, then verified gifts found</caption>
+        <thead><tr><th scope="col">Rank</th><th scope="col">Searches</th><th scope="col">Verified gifts found</th></tr></thead>
+        <tbody id="leaderboard-rows"></tbody>
+      </table>
+    </div>
+  </dialog>
   <dialog id="refine-dialog" aria-labelledby="refine-title">
     <form id="refine-form" autocomplete="off">
       <h2 id="refine-title">Refine search</h2>

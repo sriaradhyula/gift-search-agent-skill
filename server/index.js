@@ -9,7 +9,7 @@ import { MAX_RESEARCH_TURNS } from "./gift-team.js";
 import { allGridUsers, gridAccountPattern, gridStorageKey } from "./grid-session.js";
 import { availableHarnesses, harnessCommand, harnesses } from "./harnesses.js";
 import { fetchRetailerThumbnail } from "./retailer-evidence.js";
-import { listRuns, loadRun, newRun, prepareGridHistory, runSummary, saveRun, wipeRuns } from "./run-history.js";
+import { gridLeaderboard, listRuns, loadRun, newRun, prepareGridHistory, runSummary, saveRun, wipeRuns } from "./run-history.js";
 import { liveReport, searchGifts } from "./search.js";
 
 const port = Number(process.env.PORT || 8000);
@@ -378,6 +378,15 @@ const server = createServer(async (request, response) => {
       && (!gridAccountPattern.test(account ?? "") || (!allGridUsers && account !== gridStorageKey))) {
     return sendJson(response, 403, { error: "Open Gift Search from an authorized Grid account." });
   }
+  const admin = sessionWipe && account === gridStorageKey && request.headers["x-gift-grid-admin"] === "1";
+  if (path === "/api/admin/leaderboard") {
+    if (!admin || request.method !== "GET") return sendJson(response, 403, { error: "Access denied." });
+    try {
+      return sendJson(response, 200, await gridLeaderboard());
+    } catch {
+      return sendJson(response, 503, { error: "Usage data is unavailable." });
+    }
+  }
   const historyRoute = path === "/api/runs" || path.startsWith("/api/runs/");
   const chatRoute = path === "/api/chat" || path === "/api/claude/chat";
   if (path === "/api/search" || path === "/api/session/wipe" || chatRoute || historyRoute) {
@@ -388,6 +397,7 @@ const server = createServer(async (request, response) => {
       live: liveEnabled, shopping: liveEnabled && Boolean(serpApiKey), claude: useHarnesses, maxResearchTurns: MAX_RESEARCH_TURNS,
       ...(useHarnesses && { harnesses: availableHarnesses().filter(({ id }) => supportsHarness(id)), defaultHarness: "claude", history: true, refinements: true, retailerThumbnails: true }),
       ...(sessionWipe && { sessionWipe: true }),
+      ...(admin && { leaderboard: true }),
     });
   }
 

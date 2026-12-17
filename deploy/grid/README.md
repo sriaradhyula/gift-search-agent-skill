@@ -40,6 +40,7 @@ Install the server dependencies with `npm ci`. Configure the worker with the fol
 | `GIFT_AGENTCORE_WEB_SEARCH_REGION` | AWS Region of the AgentCore endpoint |
 | `GIFT_AGENTCORE_WEB_SEARCH_ENDPOINT` | Explicit HTTPS origin of the AgentCore interface VPC endpoint or `https://bedrock-agentcore.<region>.amazonaws.com`. There is no automatic fallback between endpoints. |
 | `GIFT_GRID_LIVE_SUBJECT` | Existing paired account subject, retained for its history and paired-mode fallback |
+| `GIFT_GRID_ADMIN_EMAIL` | One email address on the Grid runtime only. Leave unset to disable the leaderboard. The signed email and paired subject must both match. |
 | `GIFT_GRID_ALLOW_ALL_USERS` | Set to `1` on the worker and runtime to enable live search for signed-in Grid users with the app scopes |
 | `GIFT_HISTORY_DIR` | Writable history directory, such as `/var/lib/gift-search/runs` |
 | `GIFT_SESSION_DIR` | Writable scratch directory on a pod-local volume, such as `/tmp/gift-search-sessions` |
@@ -49,5 +50,7 @@ Give the worker an AWS workload identity with `bedrock-agentcore:InvokeWebSearch
 With Claude Code through LiteLLM, each research turn opens separate sessions for the planner, each scout, and the reviewer. Lookup replies stay in the requesting role's session and include only new evidence. The session budget covers the role's initial prompt and its follow-ups together. Sessions close when the role finishes, fails, times out, or is stopped. A new turn or a resumed search starts fresh sessions.
 
 The runtime derives the account key from the verified Grid token's subject and sends it through the authenticated private relay. **Search history** opens automatically and shows the signed-in account’s saved runs. **Wipe session** removes that account’s runs, research memory, and leftover scratch files, and clears the active tab. Wait for that account’s active search or chat reply to finish first. Claude subprocesses use a fresh scratch home, which is removed with the workspace when the request ends. Downloads, shared copies, backups, and records held by model or search providers have their own retention.
+
+**Leaderboard** reads the current environment’s saved runs when opened or refreshed. Each anonymous row counts one account’s retained searches (including unfinished runs) and the verified gifts on their latest saved shortlists. Resuming a run updates it in place. Wiped runs no longer count. No account identifiers, briefs, product details, or chats are returned. The authenticated relay carries the runtime’s decision and the worker independently checks the paired account. Changing the email alone cannot transfer access to another subject.
 
 Roll out the shared worker before the runtime. Keep one worker replica on the history volume and retain the legacy subject so any unscoped runs can migrate to their original owner. To return to paired mode, remove `GIFT_GRID_ALLOW_ALL_USERS` from both deployments.

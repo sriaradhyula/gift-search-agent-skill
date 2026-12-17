@@ -4,7 +4,7 @@ const runPath = /^\/api\/runs\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?:\/g
 
 export function isLiveRoute(method, path) {
   if (method === "POST") return path === "/api/search" || path === "/api/chat" || path === "/api/session/wipe";
-  return method === "GET" && (path === "/api/config" || path === "/api/runs" || runPath.test(path));
+  return method === "GET" && (path === "/api/config" || path === "/api/admin/leaderboard" || path === "/api/runs" || runPath.test(path));
 }
 
 export function replyJson(response, status, value) {
@@ -12,13 +12,15 @@ export function replyJson(response, status, value) {
   response.end(JSON.stringify(value));
 }
 
-export function forwardLiveRequest(request, response, target, { token, path, gridAccount }) {
+export function forwardLiveRequest(request, response, target, { token, path, gridAccount, admin }) {
   const headers = {};
   for (const name of ["accept", "content-type", "content-length"]) {
     if (request.headers[name]) headers[name] = request.headers[name];
   }
   if (token) headers.authorization = `Bearer ${token}`;
   if (gridAccount) headers["x-gift-grid-account"] = gridAccount;
+
+  if (admin && (path === "/api/config" || path === "/api/admin/leaderboard")) headers["x-gift-grid-admin"] = "1";
 
   const upstream = upstreamRequest(new URL(path, target), {
     method: request.method, headers, timeout: 190_000,

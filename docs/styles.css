@@ -426,6 +426,17 @@ dialog p:not(.card-category) { margin-top: 10px; line-height: 1.5; }
 #link-inspection-host { font-weight: 740; }
 #link-inspection-url { display: block; margin-top: 5px; padding: 9px; border-radius: 6px; background: var(--wash); overflow-wrap: anywhere; }
 .close-button { position: absolute; top: 12px; right: 12px; width: 32px; height: 32px; border: 0; border-radius: 50%; background: var(--wash); color: var(--ink); font-size: 1.3rem; }
+#leaderboard { width: min(600px, calc(100% - 24px)); padding: clamp(16px, 4vw, 28px); overscroll-behavior: contain; }
+#leaderboard::backdrop { overflow: hidden; overscroll-behavior: contain; }
+#leaderboard-title { font-size: 1.85rem; letter-spacing: -.04em; padding-right: 32px; }
+#leaderboard p, #leaderboard-status { color: var(--muted); font-size: .88rem; line-height: 1.5; }
+.leaderboard-controls { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-block: 16px; }
+#leaderboard-results { max-block-size: 50dvh; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+#leaderboard table { inline-size: 100%; border-spacing: 0; font-size: .9rem; font-variant-numeric: tabular-nums; }
+#leaderboard :is(th, td) { padding: 10px clamp(6px, 2vw, 14px); text-align: end; }
+#leaderboard :is(th, td):first-child { text-align: start; }
+#leaderboard thead th { position: sticky; inset-block-start: 0; background: var(--wash); color: var(--green); }
+#leaderboard tbody tr + tr > * { border-top: 1px solid var(--line); }
 #share-dialog { width: min(540px, calc(100% - 32px)); }
 #refine-dialog { width: min(520px, calc(100% - 32px)); }
 .refine-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
