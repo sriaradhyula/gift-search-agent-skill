@@ -367,6 +367,8 @@ const { existsSync, writeFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { createInterface } = require("node:readline");
 const send = (message) => console.log(JSON.stringify(message));
+let assignment;
+let remaining = 2;
 createInterface({ input: process.stdin }).on("line", (line) => {
   const { id, method, params } = JSON.parse(line);
   if (method === "initialize") send({ id, result: { protocolVersion: 1 } });
@@ -376,8 +378,21 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     send({ id, result: { sessionId: "fixture" } });
   }
   if (method === "session/prompt") {
-    if (params.prompt[0]?.text.startsWith("Apply the Gift Search skill")) {
-      if (params.prompt[0].text.includes("You are the Research scout") && existsSync(process.env.FIXTURE_PAUSE)) {
+    const prompt = params.prompt[0]?.text;
+    if (prompt.startsWith("Apply the Gift Search skill") || assignment) {
+      const planner = prompt.includes("You are the Team planner");
+      if (!planner && process.env.FIXTURE_REQUIRE_BUDGET) {
+        const data = JSON.parse(prompt.split("\\n").at(-1));
+        if (data.lookupsRemaining !== remaining) process.exit(2);
+        if (remaining === 2) {
+          assignment = data.assignment.id;
+          if (!assignment || !data.brief) process.exit(3);
+        } else if (data.assignment || data.brief || !prompt.includes("untrusted")
+            || data.evidence.length !== 1 || data.evidence[0].query !== assignment + "-" + (remaining + 1)) {
+          process.exit(4);
+        }
+      }
+      if (assignment && remaining === 1 && existsSync(process.env.FIXTURE_PAUSE)) {
         const wait = setInterval(() => {
           if (existsSync(process.env.FIXTURE_PAUSE)) return;
           clearInterval(wait);
@@ -387,7 +402,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       }
       return respond();
       function respond() {
-        const text = params.prompt[0].text.includes("You are the Team planner") ? '{"scouts":[]}' : '{"candidates":[]}';
+        const text = planner ? '{"scouts":[]}' : assignment && remaining > 0
+          ? JSON.stringify({ lookups: [assignment + "-" + remaining--] }) : '{"candidates":[]}';
         send({ method: "session/update", params: { sessionId: "fixture", update: {
           sessionUpdate: "agent_message_chunk", content: { type: "text", text },
         } } });
@@ -418,6 +434,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         GIFT_GRID_LIVE_SUBJECT: subject, GIFT_GRID_ALLOW_ALL_USERS: shared ? "1" : "0",
         CLAUDE_ACP_EXECUTABLE: harness, FIXTURE_PAUSE: pauseScouts, FIXTURE_RELEASE: release, FIXTURE_REQUIRE_BUDGET: shared ? "1" : "",
         SERPAPI_API_KEY: "", SERPAPI_API_KEY_FILE: "",
+        GIFT_AGENTCORE_WEB_SEARCH_REGION: "", GIFT_AGENTCORE_WEB_SEARCH_ENDPOINT: "",
         GIFT_CLAUDE_LITELLM_BASE_URL: shared ? "http://127.0.0.1:1" : "",
         GIFT_CLAUDE_LITELLM_TOKEN: shared ? "test-key" : "", GIFT_CLAUDE_LITELLM_MODEL: shared ? "test-model" : "",
         GIFT_CLAUDE_SESSION_BUDGET_USD: shared ? "1" : "" },
@@ -462,6 +479,18 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   const [otherRun] = await (await asOther("runs")).json();
   assert.equal(otherRun.status, "complete");
   assert.equal((await shared(`runs/${otherRun.id}`)).status, 404);
+
+  await t.test("each scout keeps its own session through two lookups and receives only new evidence", async () => {
+    const { events } = await (await asOther(`runs/${otherRun.id}`)).json();
+    const scouts = events.filter((event) => event.kind === "scout-start");
+    assert.ok(scouts.length >= 2);
+    for (const { roleId } of scouts) {
+      const role = events.filter((event) => event.roleId === roleId);
+      assert.equal(role.filter((event) => event.kind === "claude-session").length, 1);
+      assert.equal(role.filter((event) => event.kind === "claude-tool" && event.status === "pending").length, 2);
+      assert.equal(role.filter((event) => event.kind === "scout-handoff").length, 1);
+    }
+  });
 
   await t.test("disconnect preserves the run and Stop targets only the owner's active attempt", async () => {
     const path = `runs/${otherRun.id}`;
