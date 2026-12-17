@@ -150,8 +150,29 @@
             <div class="card-grid" id="cards"></div>
             <div id="empty" class="empty" hidden><h3 id="empty-title">No matching gifts</h3><p id="empty-message"></p></div>
             <section id="research-leads" class="research-leads" aria-labelledby="leads-summary" hidden>
-              <h3 id="leads-summary"></h3>
-              <p>Leads that didn’t qualify.</p>
+              <h3 id="leads-summary">
+                <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">
+                  <path d="M16 12C4 11 7 1 12 5c2 1 3 4 4 7Zm0 0C28 11 25 1 20 5c-2 1-3 4-4 7Z" fill="none" stroke="#ed5267" stroke-width="3" stroke-linejoin="round"/>
+                  <rect x="5" y="14" width="22" height="15" rx="3" fill="#128477"/>
+                  <rect x="3" y="10" width="26" height="7" rx="2" fill="#35b8a7"/>
+                  <path fill="#ffca4a" d="M13.5 10h5v19h-5zM28 1l1.1 3L32 5l-2.9 1L28 9l-1.1-3L24 5l2.9-1Z"/>
+                </svg>
+                Unverified gift ideas <span id="idea-count"></span>
+              </h3>
+              <p>Check the price, availability, and delivery details with the retailer before buying.</p>
+              <template id="web-icon">
+                <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true">
+                  <circle cx="10" cy="10" r="9" fill="#3385dc"/>
+                  <path fill="#64d9ac" d="M3 5a9 9 0 0 1 9-3.8L10 5 7 6 6 9 3 8Zm5 5 5 1 1 2-3 4-2-2v-2l-2-1Zm8-6 2 3-2 3-2-1-1-3Z"/>
+                </svg>
+              </template>
+              <template id="shopping-icon">
+                <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true">
+                  <path d="M6 8V6a4 4 0 0 1 8 0v2" fill="none" stroke="currentColor" stroke-width="2"/>
+                  <path d="M3 6h14l1 11-1 1H3l-1-1Z" fill="#e85b69"/>
+                  <path d="M7 10a3 3 0 0 0 6 0" fill="none" stroke="#ffe495" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+              </template>
               <div class="card-grid" id="lead-cards"></div>
             </section>
             <details id="run-details" class="run-details" hidden>

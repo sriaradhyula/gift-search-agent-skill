@@ -404,7 +404,10 @@ body:has(.chat-dock:not([hidden])) .dashboard { padding-block-end: var(--chat-cl
 .card-actions { display: flex; flex-wrap: wrap; justify-content: end; align-items: center; gap: 6px; }
 .inspect-card-link { min-width: 28px; min-height: 28px; font-size: 1.04rem; }
 .research-leads { margin-top: 18px; }
-.research-leads h3 { font-size: 1rem; font-weight: 740; }
+#leads-summary { display: flex; align-items: center; gap: 8px; font-size: 1.12rem; line-height: 1.25; font-weight: 740; }
+#idea-count { padding: 3px 8px; border-radius: 1em; background: var(--chip-background); color: var(--chip-text); font-size: .83rem; }
+.idea-source { display: flex; align-items: center; gap: 6px; }
+:is(#leads-summary, .idea-source) svg { flex: none; }
 .research-leads > p { margin-block: 5px 12px; color: var(--muted); font-size: .84rem; }
 .results-footer { display: flex; justify-content: end; margin-top: 15px; }
 .run-details { margin-top: 16px; color: var(--muted); font-size: .82rem; line-height: 1.55; }

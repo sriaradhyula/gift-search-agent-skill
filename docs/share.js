@@ -23,8 +23,8 @@ function shareContent(report, gifts) {
   };
   return {
     items,
-    title: leadsOnly ? "Gift research leads" : shareTitles[report.mode],
-    context: leadsOnly ? "Unverified leads. Check price, stock, and delivery before buying." : status[report.mode],
+    title: leadsOnly ? "Unverified gift ideas" : shareTitles[report.mode],
+    context: leadsOnly ? "Check price, stock, and delivery before buying." : status[report.mode],
   };
 }
 

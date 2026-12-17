@@ -157,10 +157,12 @@ function buildLeadCard(lead) {
   appendThumbnail(card, lead.imageUrl);
   const body = element("div", "card-body");
   const source = lead.fromShopping ? "Google Shopping" : "Web discovery";
-  body.append(
-    element("p", "card-category", [source, lead.merchant].filter(Boolean).join(" · ")),
-    element("h3", "", lead.name),
+  const category = element("p", "card-category idea-source");
+  category.append(
+    select(lead.fromShopping ? "shopping-icon" : "web-icon").content.cloneNode(true),
+    [source, lead.merchant].filter(Boolean).join(" · "),
   );
+  body.append(category, element("h4", "", lead.name));
   if (lead.listedPrice) body.append(element("p", "card-reason", `Shopping estimate · ${lead.listedPrice}`));
   body.append(element("p", "card-reason", lead.review));
   const url = productUrl(lead.url);
@@ -221,7 +223,8 @@ function render() {
   const details = [brief.recipient, brief.occasion].filter(Boolean).join(" · ");
   const resultType = mode === "live" ? (gifts.length === 1 ? "verified gift" : "verified gifts")
     : (gifts.length === 1 ? "idea" : "ideas");
-  select("summary").textContent = [`${gifts.length} ${resultType}`, details].filter(Boolean).join(" · ") + budget;
+  const ideaCount = leads.length ? `${leads.length} unverified ${leads.length === 1 ? "idea" : "ideas"}` : "";
+  select("summary").textContent = [`${gifts.length} ${resultType}`, ideaCount, details].filter(Boolean).join(" · ") + budget;
   const discoveryStatus = select("discovery-status");
   const sampleAlternatives = select("sample-alternatives");
   sampleAlternatives.hidden = mode !== "sample" || !discovery;
@@ -232,7 +235,7 @@ function render() {
   renderGiftCards();
   select("share-results").disabled = !gifts.length && !leads.length;
   select("research-leads").hidden = !leads.length;
-  select("leads-summary").textContent = `${leads.length} research ${leads.length === 1 ? "lead" : "leads"}`;
+  select("idea-count").textContent = String(leads.length);
   select("lead-cards").replaceChildren(...leads.map(buildLeadCard));
   select("empty").hidden = gifts.length > 0 || leads.length > 0;
   select("empty-title").textContent = mode === "live" ? "No verified gifts" : "No matching gifts";

@@ -243,6 +243,7 @@ test("Hosted serves the deep-linked demo to authorized readers", { timeout: 10_0
   const mounted = await request("/apps/gift-search?demo=chocolate", credential);
   assert.equal(mounted.status, 200);
   const mountedHtml = await mounted.text();
+  assert.match(mountedHtml, /id="leads-summary"[\s\S]*Unverified gift ideas <span id="idea-count">/);
   assert.match(mountedHtml, /src="\/apps\/gift-search\/dashboard\.js"/);
   assert.match(mountedHtml, /src="\/apps\/gift-search\/theme\.js"/);
   const theme = await request("/apps/gift-search/theme.js", credential);
