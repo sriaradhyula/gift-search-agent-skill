@@ -8,6 +8,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { SignJWT } from "jose";
 import { createDemoRun, demoScenarios } from "../../docs/demos.js";
 import { validateReport } from "../../docs/report.js";
@@ -349,6 +350,7 @@ test("Managed worker clears only its saved runs and scratch files while idle", {
   const accountSessions = join(sessions, accountKey(subject));
   const accountHistory = join(history, "grid", accountKey(subject));
   const release = join(workspace, "finish-chat");
+  const pauseScouts = join(workspace, "pause-scouts");
   const harness = join(workspace, "fake-claude.cjs");
   const runId = "00000000-0000-4000-8000-000000000001";
   await mkdir(history);
@@ -375,11 +377,22 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   }
   if (method === "session/prompt") {
     if (params.prompt[0]?.text.startsWith("Apply the Gift Search skill")) {
-      const text = params.prompt[0].text.includes("You are the Team planner") ? '{"scouts":[]}' : '{"candidates":[]}';
-      send({ method: "session/update", params: { sessionId: "fixture", update: {
-        sessionUpdate: "agent_message_chunk", content: { type: "text", text },
-      } } });
-      return send({ id, result: { stopReason: "end_turn" } });
+      if (params.prompt[0].text.includes("You are the Research scout") && existsSync(process.env.FIXTURE_PAUSE)) {
+        const wait = setInterval(() => {
+          if (existsSync(process.env.FIXTURE_PAUSE)) return;
+          clearInterval(wait);
+          respond();
+        }, 10);
+        return;
+      }
+      return respond();
+      function respond() {
+        const text = params.prompt[0].text.includes("You are the Team planner") ? '{"scouts":[]}' : '{"candidates":[]}';
+        send({ method: "session/update", params: { sessionId: "fixture", update: {
+          sessionUpdate: "agent_message_chunk", content: { type: "text", text },
+        } } });
+        return send({ id, result: { stopReason: "end_turn" } });
+      }
     }
     const wait = setInterval(() => {
       if (!existsSync(process.env.FIXTURE_RELEASE)) return;
@@ -403,7 +416,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     const worker = spawn(process.execPath, ["server/index.js", "--claude-acp"], {
       env: { ...process.env, HOME: workspace, PORT: String(port), GIFT_SESSION_DIR: sessions, GIFT_HISTORY_DIR: history,
         GIFT_GRID_LIVE_SUBJECT: subject, GIFT_GRID_ALLOW_ALL_USERS: shared ? "1" : "0",
-        CLAUDE_ACP_EXECUTABLE: harness, FIXTURE_RELEASE: release, FIXTURE_REQUIRE_BUDGET: shared ? "1" : "",
+        CLAUDE_ACP_EXECUTABLE: harness, FIXTURE_PAUSE: pauseScouts, FIXTURE_RELEASE: release, FIXTURE_REQUIRE_BUDGET: shared ? "1" : "",
         SERPAPI_API_KEY: "", SERPAPI_API_KEY_FILE: "",
         GIFT_CLAUDE_LITELLM_BASE_URL: shared ? "http://127.0.0.1:1" : "",
         GIFT_CLAUDE_LITELLM_TOKEN: shared ? "test-key" : "", GIFT_CLAUDE_LITELLM_MODEL: shared ? "test-model" : "",
@@ -449,6 +462,67 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   const [otherRun] = await (await asOther("runs")).json();
   assert.equal(otherRun.status, "complete");
   assert.equal((await shared(`runs/${otherRun.id}`)).status, 404);
+
+  await t.test("disconnect preserves the run and Stop targets only the owner's active attempt", async () => {
+    const path = `runs/${otherRun.id}`;
+    async function resume() {
+      await writeFile(pauseScouts, "");
+      const options = post({ runId: otherRun.id });
+      options.headers.Accept = "application/x-ndjson";
+      const response = await asOther("search", options);
+      assert.equal(response.status, 200);
+      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+      let stream = "";
+      while (!stream.includes('"kind":"scout-start"')) {
+        const { value, done } = await reader.read();
+        assert.equal(done, false, stream);
+        stream += value;
+      }
+      const started = JSON.parse(stream.split("\n")[0]);
+      assert.equal(started.id, otherRun.id);
+      assert.ok(started.attemptId);
+      return { reader, attemptId: started.attemptId };
+    }
+
+    async function waitForResult() {
+      for (let i = 0; i < 100; i++) {
+        const current = await (await asOther(path)).json();
+        if (current.status !== "running") return current;
+        await delay(25);
+      }
+      assert.fail("Search did not reach a terminal state");
+    }
+
+    const first = await resume();
+    await first.reader.cancel();
+    await delay(50);
+    const active = await (await asOther(path)).json();
+    assert.equal(active.status, "running");
+    assert.equal(active.attemptId, first.attemptId);
+    assert.equal((await asOther("session/wipe", post({}))).status, 409);
+    assert.equal((await shared("search", post({ runId }))).status, 409);
+    await rm(pauseScouts);
+    const completed = await waitForResult();
+    assert.equal(completed.status, "complete");
+    assert.equal(completed.completedTurns, 2);
+    assert.equal(completed.attemptId, undefined);
+    assert.equal(validateReport(completed.report).mode, "live");
+
+    const second = await resume();
+    assert.notEqual(second.attemptId, first.attemptId);
+    const stop = (attemptId) => post({ action: "stop", targetRunId: otherRun.id, attemptId });
+    assert.equal((await shared("search", stop(second.attemptId))).status, 404);
+    assert.equal((await asOther("search", stop(first.attemptId))).status, 404);
+    assert.equal((await asOther("search", stop(second.attemptId))).status, 202);
+    const stopped = await waitForResult();
+    assert.equal(stopped.status, "stopped");
+    assert.equal(stopped.completedTurns, 2);
+    assert.deepEqual(stopped.report, completed.report);
+    assert.ok(!stopped.events.some((event) => event.kind === "scout-failure"));
+    await second.reader.cancel();
+    assert.equal((await asOther("search", stop(second.attemptId))).status, 404);
+    await rm(pauseScouts);
+  });
 
   const chat = await shared("chat", post({ messages: [{ role: "user", content: "Test chat" }] }));
   assert.equal(chat.status, 200);
