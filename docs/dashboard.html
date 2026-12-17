@@ -70,6 +70,18 @@
       <input id="demo-link" aria-label="Demo link" readonly hidden>
       <span id="demo-link-status" class="sr-only" role="status"></span>
     </section>
+    <section id="search-history" class="search-history" aria-label="Search history" hidden>
+      <button id="fresh-search" class="primary" type="button">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10 3v14M3 10h14"/></svg>
+        New search
+      </button>
+      <div class="field">
+        <label for="saved-runs">Past searches</label>
+        <select id="saved-runs" disabled></select>
+      </div>
+      <button id="load-run" class="secondary" type="button" disabled>Load past search</button>
+      <p id="history-status" class="brief-status" role="status"></p>
+    </section>
     <div class="workspace">
       <section class="workflow-preview" aria-labelledby="workflow-preview-title">
         <h2 id="workflow-preview-title">How the agents work</h2>
@@ -279,15 +291,6 @@
           </form>
           <button id="new-search" class="secondary" type="button">New search</button>
         </div>
-        <details id="search-history" class="search-history" hidden>
-          <summary>Search history</summary>
-          <div class="field">
-            <label for="saved-runs">Saved runs</label>
-            <select id="saved-runs"></select>
-          </div>
-          <button id="load-run" class="secondary" type="button" disabled>Load run</button>
-          <p id="history-status" class="brief-status" role="status"></p>
-        </details>
         <button id="wipe-session" class="text-link wipe-session" type="button" hidden>Wipe session</button>
       </aside>
     </div>

@@ -171,10 +171,20 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .report-brief-fields { display: grid; gap: 12px; margin: 0 0 17px; overflow-wrap: anywhere; }
 .report-brief-fields dt { font-size: .75rem; font-weight: 700; color: var(--muted); }
 .report-brief-fields dd { margin: 3px 0 0; font-size: .9rem; line-height: 1.4; }
-.search-history { margin-top: 16px; padding-top: 11px; border-top: 1px solid var(--line); }
-.search-history summary { font-size: .86rem; font-weight: 720; color: var(--green); }
-.search-history .field { margin-top: 12px; margin-bottom: 8px; }
-.search-history .brief-status:not(:empty) { margin: 7px 0 0; }
+.search-history {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: end; gap: 10px 14px;
+  padding: 14px 18px; margin-bottom: 18px; border-radius: var(--radius);
+  background: var(--warm-paper); border: 1px solid var(--warm-line);
+}
+.search-history .field { margin: 0; }
+.search-history select { text-overflow: ellipsis; }
+.search-history .brief-status { grid-column: 1 / -1; margin: 0; }
+.search-history .brief-status:empty { display: none; }
+@media (max-width: 680px) {
+  .search-history { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 12px; gap: 10px; }
+  .search-history .field { grid-column: 1 / -1; grid-row: 1; }
+  .search-history button { align-self: stretch; padding-inline: 6px; font-size: .82rem; }
+}
 #resume-run { margin-bottom: 10px; }
 .interest-suggestions { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 2px; }
 .chip { min-height: 28px; padding: 4px 8px; border-radius: 999px; border: 1px solid var(--chip-border); color: var(--chip-text); background: var(--chip-background); font-weight: 610; font-size: .73rem; }

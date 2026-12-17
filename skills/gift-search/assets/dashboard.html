@@ -219,10 +219,20 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .report-brief-fields { display: grid; gap: 12px; margin: 0 0 17px; overflow-wrap: anywhere; }
 .report-brief-fields dt { font-size: .75rem; font-weight: 700; color: var(--muted); }
 .report-brief-fields dd { margin: 3px 0 0; font-size: .9rem; line-height: 1.4; }
-.search-history { margin-top: 16px; padding-top: 11px; border-top: 1px solid var(--line); }
-.search-history summary { font-size: .86rem; font-weight: 720; color: var(--green); }
-.search-history .field { margin-top: 12px; margin-bottom: 8px; }
-.search-history .brief-status:not(:empty) { margin: 7px 0 0; }
+.search-history {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: end; gap: 10px 14px;
+  padding: 14px 18px; margin-bottom: 18px; border-radius: var(--radius);
+  background: var(--warm-paper); border: 1px solid var(--warm-line);
+}
+.search-history .field { margin: 0; }
+.search-history select { text-overflow: ellipsis; }
+.search-history .brief-status { grid-column: 1 / -1; margin: 0; }
+.search-history .brief-status:empty { display: none; }
+@media (max-width: 680px) {
+  .search-history { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 12px; gap: 10px; }
+  .search-history .field { grid-column: 1 / -1; grid-row: 1; }
+  .search-history button { align-self: stretch; padding-inline: 6px; font-size: .82rem; }
+}
 #resume-run { margin-bottom: 10px; }
 .interest-suggestions { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 2px; }
 .chip { min-height: 28px; padding: 4px 8px; border-radius: 999px; border: 1px solid var(--chip-border); color: var(--chip-text); background: var(--chip-background); font-weight: 610; font-size: .73rem; }
@@ -673,6 +683,18 @@ dialog p:not(.card-category) { margin-top: 10px; line-height: 1.5; }
       <input id="demo-link" aria-label="Demo link" readonly hidden>
       <span id="demo-link-status" class="sr-only" role="status"></span>
     </section>
+    <section id="search-history" class="search-history" aria-label="Search history" hidden>
+      <button id="fresh-search" class="primary" type="button">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10 3v14M3 10h14"/></svg>
+        New search
+      </button>
+      <div class="field">
+        <label for="saved-runs">Past searches</label>
+        <select id="saved-runs" disabled></select>
+      </div>
+      <button id="load-run" class="secondary" type="button" disabled>Load past search</button>
+      <p id="history-status" class="brief-status" role="status"></p>
+    </section>
     <div class="workspace">
       <section class="workflow-preview" aria-labelledby="workflow-preview-title">
         <h2 id="workflow-preview-title">How the agents work</h2>
@@ -882,15 +904,6 @@ dialog p:not(.card-category) { margin-top: 10px; line-height: 1.5; }
           </form>
           <button id="new-search" class="secondary" type="button">New search</button>
         </div>
-        <details id="search-history" class="search-history" hidden>
-          <summary>Search history</summary>
-          <div class="field">
-            <label for="saved-runs">Saved runs</label>
-            <select id="saved-runs"></select>
-          </div>
-          <button id="load-run" class="secondary" type="button" disabled>Load run</button>
-          <p id="history-status" class="brief-status" role="status"></p>
-        </details>
         <button id="wipe-session" class="text-link wipe-session" type="button" hidden>Wipe session</button>
       </aside>
     </div>
@@ -2257,6 +2270,74 @@ function enableShareResults(getResults, download) {
   });
 }
 
+const savedId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+
+// A missing parameter allows automatic restoration. A malformed link must never
+// fall back to the first item in the account's history.
+function linkedRunId(url) {
+  const ids = url.searchParams.getAll("runId");
+  if (!ids.length) return null;
+  return ids.length === 1 && savedId.test(ids[0]) ? ids[0] : "";
+}
+
+function connectRunLinks(page, mount) {
+  const { location, history, parent } = page;
+  const embedded = parent !== page;
+  const envelope = { appId: "gift-search", version: "1.0" };
+  let current = new URL(location.href);
+  const send = (type, fields) => parent.postMessage({ ...envelope, type, ...fields }, location.origin);
+
+  // Browser Back/Forward can switch runs even during a stream. Reload only
+  // the app document so stale requests cannot overwrite the selected run.
+  function restore(next) {
+    if (linkedRunId(next) !== linkedRunId(current) || next.searchParams.get("new") !== current.searchParams.get("new")) {
+      history.replaceState(null, "", next.href);
+      location.reload();
+    }
+    current = next;
+  }
+
+  if (embedded) {
+    page.addEventListener("message", ({ source, origin, data }) => {
+      if (source !== parent || origin === "null" || origin !== location.origin ||
+          data?.appId !== envelope.appId || data.version !== envelope.version ||
+          data.type !== "caipe.agenticApp.navigation.v1" || typeof data.href !== "string") return;
+      const next = URL.parse(data.href, location.origin);
+      if (!next || next.origin !== origin || next.username || next.password || next.pathname !== mount) return;
+      restore(next);
+    });
+    send("caipe.agenticApp.bridge.connect.v1");
+  } else {
+    page.addEventListener("popstate", () => restore(new URL(location.href)));
+  }
+
+  return {
+    initial: linkedRunId(current),
+    restoreLatest: !current.searchParams.has("runId") && current.searchParams.get("new") !== "1" &&
+      !current.searchParams.has("demo") && !current.hash.startsWith("#report="),
+    select(id, { replace = false, fresh = false } = {}) {
+      if (id !== null && !savedId.test(id)) return;
+      if (linkedRunId(current) === id && fresh === (current.searchParams.get("new") === "1")) return;
+      const next = new URL(current);
+      if (fresh) {
+        next.searchParams.set("new", "1");
+        next.searchParams.delete("demo");
+      } else next.searchParams.delete("new");
+      if (id === null) next.searchParams.delete("runId");
+      else {
+        next.searchParams.delete("demo");
+        next.searchParams.set("runId", id);
+      }
+      if (next.hash.startsWith("#report=")) next.hash = "";
+      current = next;
+      if (embedded) {
+        send("caipe.agenticApp.navigate.v1", { href: mount + next.search + next.hash, history: replace ? "replace" : "push" });
+      } else if (replace) history.replaceState(null, "", next.href);
+      else history.pushState(null, "", next.href);
+    },
+  };
+}
+
 
 const select = (id) => document.getElementById(id);
 const form = select("gift-form");
@@ -2282,6 +2363,8 @@ const linkInspection = select("link-inspection");
 const refineDialog = select("refine-dialog");
 const refineForm = select("refine-form");
 const appMount = document.querySelector('meta[name="gift-search-mount"]')?.content;
+const runLinks = appMount ? connectRunLinks(window, appMount) : null;
+const bookmarkedRun = runLinks?.initial ?? null;
 const wipedSessionKey = "gift-search-session-wiped";
 const liveApi = (path) => `${appMount ?? "."}/api/${path}`;
 const reportFragment = "#report=";
@@ -2303,6 +2386,13 @@ let historyEnabled = false;
 let retailerThumbnails = false;
 let wipeEnabled = false;
 let loadingRun = false;
+let restoreLatest = Boolean(runLinks?.restoreLatest);
+function keepDraft() {
+  restoreLatest = false;
+}
+form.addEventListener("input", keepDraft);
+form.addEventListener("click", keepDraft);
+surprise.addEventListener("click", keepDraft);
 let loadedRun;
 let displayedRunId;
 let refinementSource;
@@ -2531,6 +2621,7 @@ function updateMode() {
   select("research-turns").disabled = !showResearchTurns;
   select("search-availability").hidden = liveSearch || demoMode.checked;
   select("search-history").hidden = !historyEnabled || !liveSearch;
+  select("new-search").hidden = historyEnabled && liveSearch;
   select("wipe-session").hidden = !wipeEnabled;
   updateChatVisibility();
   updateTeamActions();
@@ -2571,6 +2662,7 @@ select("wipe-form").addEventListener("submit", async (event) => {
     } catch {
       // Keep clearing the tab even when browser storage is unavailable.
     }
+    runLinks?.select(null, { replace: true });
     history.replaceState(null, "", location.pathname);
     location.reload();
   } catch (error) {
@@ -2711,13 +2803,27 @@ function showBriefForm() {
   updateMode();
 }
 
-select("new-search").addEventListener("click", () => {
+function newSearch() {
+  if (running || loadingRun) return;
+  keepDraft();
+  runLinks?.select(null, { fresh: true });
+  const harness = harnessChoice.value;
+  form.reset();
+  harnessChoice.value = harness;
+  budgetBeforeComparison = undefined;
+  updateBudgetLimit();
+  updateRecipient();
+  clearBriefFeedback();
+  lastRun = undefined;
+  select("history-status").textContent = "";
   showBriefForm();
-  message();
   resetTeam(teamIntroduction);
   showReport(runSample(readBrief()), { visible: false });
   select("recipient").focus();
-});
+}
+
+select("new-search").addEventListener("click", newSearch);
+select("fresh-search").addEventListener("click", newSearch);
 
 function openInitialReport() {
   const linked = location.hash.startsWith(reportFragment);
@@ -2763,7 +2869,7 @@ function updateTeamActions() {
   const canResume = searchesLive() && loadedRun && loadedRun.status !== "running" && harnessOptions.get(loadedRun.harness)?.available;
   select("continue-run").disabled = running || loadingRun || !canResume;
   select("additional-turns").disabled = running || loadingRun || !canResume;
-  select("new-search").disabled = running || loadingRun;
+  select("new-search").disabled = select("fresh-search").disabled = running || loadingRun;
   select("refine-search").disabled = running || loadingRun;
 }
 
@@ -2814,16 +2920,17 @@ async function refreshHistory(preferred = savedRuns.value) {
     const runs = await readHistory(liveApi("runs"));
     const formatDate = new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "short" });
     savedRuns.replaceChildren(...runs.map((run) => new Option(
-      [run.status, run.recipient, run.occasion, selectedHarness(run.harness).label, formatDate.format(new Date(run.updatedAt))].filter(Boolean).join(" · "),
+      [formatDate.format(new Date(run.updatedAt)), run.recipient, run.occasion,
+        run.interests?.slice(0, 64), run.status, selectedHarness(run.harness).label].filter(Boolean).join(" · "),
       run.id,
     )));
     if (runs.some(({ id }) => id === preferred)) savedRuns.value = preferred;
     const active = runs.find((run) => run.status === "running");
     if (active && !running && !loadedRun) {
       savedRuns.value = active.id;
-      select("search-history").open = true;
-      status.textContent = "Search in progress. Load the run to see results when ready or to stop it.";
-    } else if (!loadedRun) status.textContent = runs.length ? "" : "No saved research runs yet.";
+      status.textContent = "Search in progress. Load it to follow progress or stop it.";
+    } else if (!loadedRun) status.textContent = runs.length ? "" : "No saved searches yet.";
+    return active ?? runs[0];
   } catch {
     status.textContent = "Could not load saved runs.";
   } finally {
@@ -2850,7 +2957,7 @@ async function followSavedRun(saved) {
     setRunning(true);
     while (saved.status === "running") {
       if (activeSearch && activeSearch.attemptId !== saved.attemptId) {
-        message("This search has restarted. Load the latest run from Search history.");
+        message("This search has restarted. Load the latest run from Past searches.");
         return;
       }
       await new Promise((resolve) => setTimeout(resolve, 3000));
@@ -2872,22 +2979,34 @@ async function followSavedRun(saved) {
   message();
 }
 
-select("load-run").addEventListener("click", async () => {
-  if (running || loadingRun || !savedRuns.value) return;
+async function loadSavedRun(id, { replace = false } = {}) {
+  if (running || loadingRun || !id) return;
+  keepDraft();
   loadingRun = true;
+  select("brief-fields").disabled = surprise.disabled = true;
+  select("history-status").textContent = "Loading saved search…";
   updateTeamActions();
   try {
-    const saved = await readHistory(liveApi(`runs/${encodeURIComponent(savedRuns.value)}`));
+    const saved = await readHistory(liveApi(`runs/${encodeURIComponent(id)}`));
+    if (saved.id !== id) throw new Error("The saved run was not found.");
+    runLinks?.select(saved.id, { replace });
     await followSavedRun(saved);
+    if (replace && loadedRun?.status === "complete") {
+      select("history-status").textContent = "Showing your latest search.";
+    }
   } catch (error) {
-    message(running ? "Connection lost. Check Search history when you reconnect." : error.message);
+    select("history-status").textContent = "";
+    message(running ? "Connection lost. Check Past searches when you reconnect." : error.message);
   } finally {
     activeSearch = undefined;
     loadingRun = false;
+    const refresh = !replace || running || !loadedRun;
     setRunning(false);
-    void refreshHistory();
+    if (refresh) void refreshHistory(id);
   }
-});
+}
+
+select("load-run").addEventListener("click", () => loadSavedRun(savedRuns.value));
 
 select("resume-run").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -2940,11 +3059,11 @@ async function startSearch(body, saved) {
         }
         else if (event.kind === "run-started") {
           runId = event.id;
+          if (historyEnabled) runLinks?.select(runId);
           if (event.attemptId) {
             activeSearch = { id: runId, attemptId: event.attemptId };
             updateTeamActions();
-            select("search-history").open = true;
-            select("history-status").textContent = "You can leave this page and return to Search history for results.";
+            select("history-status").textContent = "Search in progress. Bookmark this page to come back to the results.";
           }
         } else if (event.kind === "stopped") {
           throw new Error("Search stopped.");
@@ -2973,11 +3092,11 @@ async function startSearch(body, saved) {
         await followSavedRun(current);
         if (current.status === "failed") message(error.message);
       } catch {
-        message("Connection lost. Check Search history when you reconnect.");
+        message("Connection lost. Check Past searches when you reconnect.");
       }
     } else {
       if (harnessMode && error instanceof TypeError) {
-        message("Connection lost. Check Search history before starting another search.");
+        message("Connection lost. Check Past searches before starting another search.");
       } else {
         if (harnessMode) stopTeam();
         message(error.message || "Live search could not finish.");
@@ -3006,12 +3125,13 @@ select("replay-run").addEventListener("click", async () => {
     const { id, events, report, harness, completed } = lastRun;
     await replayTimeline(events, `Replay · ${harness.label}`, report.gifts.length, { consoleLabel: `${harness.label} console`, completed });
     showReport(report, { runId: id, feedbackVersion: lastRun.feedbackVersion });
+    if (id) runLinks?.select(id);
   } finally {
     setRunning(false);
   }
 });
 
-const linkedDemo = demoScenarios.find(({ id }) => id === new URLSearchParams(location.search).get("demo"));
+const linkedDemo = bookmarkedRun === null && demoScenarios.find(({ id }) => id === new URLSearchParams(location.search).get("demo"));
 demoOptions.replaceChildren(...demoScenarios.map(({ id, title }) => {
   const input = element("input", "sr-only");
   input.type = "radio";
@@ -3028,6 +3148,8 @@ demoOptions.replaceChildren(...demoScenarios.map(({ id, title }) => {
 const selectedScenario = () => demoOptions.querySelector("input:checked");
 
 function changeMode() {
+  keepDraft();
+  runLinks?.select(demoMode.checked ? null : displayedRunId ?? null);
   message();
   briefStatus.textContent = "";
   updateMode();
@@ -3138,7 +3260,10 @@ async function openRefinement(suggestion) {
   if (!searchesLive() || running || loadingRun || refineDialog.open) return;
   const runId = displayedRunId;
   const currentBrief = currentChatBrief();
+  keepDraft();
   loadingRun = true;
+  select("brief-fields").disabled = surprise.disabled = true;
+  select("history-status").textContent = "Loading saved search…";
   updateTeamActions();
   try {
     const saved = runId && historyEnabled ? await readHistory(liveApi(`runs/${encodeURIComponent(runId)}`)) : undefined;
@@ -3357,8 +3482,6 @@ async function checkLiveAvailability() {
       });
       historyEnabled = config.history === true;
       retailerThumbnails = config.retailerThumbnails === true;
-      if (appMount && historyEnabled) select("search-history").open = true;
-      void refreshHistory();
     }
   } catch {
     // A separate server is optional for the sample and import workflows.
@@ -3368,7 +3491,7 @@ async function checkLiveAvailability() {
 updateRecipient();
 updateInterestSuggestions();
 render();
-openInitialReport();
+if (bookmarkedRun === null) openInitialReport();
 if (appMount) {
   form.autocomplete = "off";
   select("claude-chat").autocomplete = "off";
@@ -3384,6 +3507,19 @@ if (appMount) {
 if (linkedDemo && !form.hidden) demoMode.checked = true;
 updateMode();
 const liveAvailability = checkLiveAvailability().finally(updateMode);
+async function restoreSearch() {
+  if (!historyEnabled) {
+    if (bookmarkedRun !== null) message("Saved searches are unavailable. Reload to try again.");
+    return;
+  }
+  if (bookmarkedRun) return loadSavedRun(bookmarkedRun);
+  if (bookmarkedRun === "") message("Invalid saved run link. Choose a past search above.");
+  const latest = await refreshHistory();
+  if (latest && restoreLatest && searchesLive() && !form.hidden && !running && !loadingRun && !reportVisible) {
+    await loadSavedRun(latest.id, { replace: true });
+  }
+}
+void liveAvailability.then(restoreSearch);
 </script>
 </body>
 </html>

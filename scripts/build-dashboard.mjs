@@ -3,7 +3,7 @@ import { readFile, writeFile } from "node:fs/promises";
 const root = new URL("../", import.meta.url);
 const load = (path, encoding = "utf8") => readFile(new URL(path, root), encoding);
 
-const [page, css, theme, report, sample, demos, team, chat, share, dashboard, catalogPhoto, christmasPhoto] = await Promise.all([
+const [page, css, theme, report, sample, demos, team, chat, share, runLinks, dashboard, catalogPhoto, christmasPhoto] = await Promise.all([
   load("docs/dashboard.html"),
   load("docs/styles.css"),
   load("docs/theme.js"),
@@ -13,13 +13,14 @@ const [page, css, theme, report, sample, demos, team, chat, share, dashboard, ca
   load("docs/team.js"),
   load("docs/chat.js"),
   load("docs/share.js"),
+  load("docs/run-links.js"),
   load("docs/dashboard.js"),
   load("docs/assets/catalog.webp", null),
   load("docs/assets/christmas-gifts.webp", null),
 ]);
 
 // The browser modules use single-line imports and named exports. Inline them in dependency order.
-const client = [report, sample, demos, team, chat, share, dashboard].map((source) =>
+const client = [report, sample, demos, team, chat, share, runLinks, dashboard].map((source) =>
   source.replace(/^import .*;\r?\n/gm, "").replace(/^export /gm, ""),
 ).join("\n");
 const styles = css

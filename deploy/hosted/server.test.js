@@ -16,6 +16,7 @@ import { startSearchTrace, traceStep } from "../../server/search-trace.js";
 import { harnessEnvironment } from "../../server/harnesses.js";
 import { createDemoRun, demoScenarios } from "../../docs/demos.js";
 import { validateReport } from "../../docs/report.js";
+import { connectRunLinks, linkedRunId } from "../../docs/run-links.js";
 import { examples, runSample } from "../../docs/sample.js";
 import { runGiftTeam } from "../../server/gift-team.js";
 import { hasListingEvidence } from "../../server/claude-acp.js";
@@ -261,6 +262,7 @@ test("Hosted serves the deep-linked demo to authorized readers", { timeout: 10_0
   assert.match(await architecture.text(), /Shared research memory/);
   assert.equal((await request("/apps/gift-search/site.css", credential)).status, 200);
   assert.equal((await request("/apps/gift-search/dashboard.js", credential)).status, 200);
+  assert.equal((await request("/apps/gift-search/run-links.js", credential)).status, 200);
   assert.match(await (await request("/demos.js", credential)).text(), /id: "chocolate"/);
   assert.equal((await request("/styles.css", credential, "HEAD")).status, 200);
   assert.equal((await request("/api/search", credential, "POST")).status, 405);
@@ -518,6 +520,10 @@ test("Hosted leaderboard authorizes the signed owner through the relay and retur
   assert.equal((await rate(writer, { ...vote, traceId: "other" })).status, 400);
   assert.equal((await rate(writer, { ...vote, helpful: true })).status, 503);
   assert.deepEqual(await (await rate(writer, vote)).json(), { saved: true });
+  const otherReader = await token({ subject: "other" });
+  const denied = await request("/api/runs/" + runId, otherReader, "GET", spoof);
+  assert.equal(denied.status, 404);
+  assert.deepEqual(await denied.json(), { error: "The saved run was not found." });
   const details = await (await request("/api/runs/" + runId, owner)).json();
   assert.equal(details.feedbackVersion, "version");
   assert.equal(details.telemetry, undefined);
@@ -856,5 +862,83 @@ test("stops and model failures retain distinct trace statuses", async () => {
     const [root, child] = trace.finish(status, { gifts: [] }, error);
     assert.ok(root.attributes.some(a => a.key === "langfuse.observation.level" && a.value.stringValue === level));
     assert.equal(child.status.message, "Model budget exceeded");
+  }
+});
+
+test("saved links accept one run identifier and reject malformed or ambiguous links", () => {
+  const id = "00000000-0000-4000-8000-000000000001";
+  const read = query => linkedRunId(new URL("https://example.test/app" + query));
+  assert.equal(read("?demo=coffee"), null);
+  assert.equal(read("?source=test&runId=" + id), id);
+  for (const query of ["?runId=", "?runId=../other", "?runId=" + id + "&runId=" + id]) {
+    assert.equal(read(query), "");
+  }
+});
+
+test("embedded run navigation preserves unrelated parameters, ignores spoofed messages and restores history", () => {
+  const id = "00000000-0000-4000-8000-000000000001";
+  const sent = [], restored = [];
+  const mount = "/apps/gift-search", origin = "https://example.test";
+  const parent = { postMessage: (data, target) => { assert.equal(target, origin); sent.push(data); } };
+  let receive, reloads = 0;
+  const page = {
+    parent, location: { origin, href: origin + mount + "?source=test&demo=sample", reload: () => reloads++ },
+    history: { replaceState: (_, __, href) => restored.push(href) },
+    addEventListener: (type, handler) => { assert.equal(type, "message"); receive = handler; },
+  };
+  const links = connectRunLinks(page, mount);
+  assert.equal(links.initial, null);
+  assert.equal(sent[0].type, "caipe.agenticApp.bridge.connect.v1");
+  links.select(id);
+  links.select(id);
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].href, mount + "?source=test&runId=" + id);
+  assert.equal(sent[1].history, "push");
+  const data = { ...sent[1], type: "caipe.agenticApp.navigation.v1" };
+  receive({ source: parent, origin, data });
+  const back = { ...data, href: mount + "?source=test" };
+  receive({ source: {}, origin, data: back });
+  receive({ source: parent, origin: "https://other.example.test", data: back });
+  for (const href of ["/another-app", "//other.example.test" + mount, "javascript:alert(1)"]) {
+    receive({ source: parent, origin, data: { ...back, href } });
+  }
+  assert.equal(reloads, 0);
+  receive({ source: parent, origin, data: back });
+  assert.deepEqual(restored, [origin + back.href]);
+  assert.equal(reloads, 1);
+  receive({ source: parent, origin, data });
+  assert.equal(reloads, 2);
+  links.select(null, { replace: true });
+  assert.equal(sent.at(-1).href, back.href);
+  assert.equal(sent.at(-1).history, "replace");
+});
+
+test("automatic restore respects bookmarks, fresh searches, demos and imported reports", () => {
+  const id = "00000000-0000-4000-8000-000000000001";
+  const app = "https://example.test/apps/gift-search";
+  function open(query) {
+    const routes = [];
+    const page = {
+      location: new URL(app + query), addEventListener() {},
+      history: {
+        pushState: (_, __, href) => routes.push(["push", href]),
+        replaceState: (_, __, href) => routes.push(["replace", href]),
+      },
+    };
+    page.parent = page;
+    return { links: connectRunLinks(page, "/apps/gift-search"), routes };
+  }
+  const { links, routes } = open("?source=test");
+  assert.equal(links.restoreLatest, true);
+  links.select(id, { replace: true });
+  links.select(null, { fresh: true });
+  links.select(id);
+  assert.deepEqual(routes, [
+    ["replace", app + "?source=test&runId=" + id],
+    ["push", app + "?source=test&new=1"],
+    ["push", app + "?source=test&runId=" + id],
+  ]);
+  for (const query of ["?new=1", "?demo=sample", "#report=sample", "?runId=invalid", "?runId=" + id]) {
+    assert.equal(open(query).links.restoreLatest, false, query);
   }
 });
