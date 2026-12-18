@@ -46,6 +46,24 @@ export function listingKey(value) {
   return url.href;
 }
 
+// Keep fetch keys exact. Product identity is only for comparing a scout's
+// candidate with an independently fetched listing and removing duplicates.
+export function productKey(value) {
+  const key = listingKey(value);
+  if (!key) return null;
+  const url = new URL(key);
+  if (url.port || !/^(?:www\.|us\.)?amazon\.com$/.test(url.hostname)) return key;
+  const match = /^\/(?:(?:[^/]+\/)?dp|clp|gp\/product)\/([A-Z0-9]{10})\/?$/.exec(url.pathname);
+  if (!match) return key;
+  // Keep seller, variant, quantity and unknown parameters significant.
+  return "amazon.com:" + match[1] + url.search;
+}
+
+export function retailerKey(value) {
+  const host = productUrl(value)?.hostname.replace(/^www\./, "");
+  return host === "us.amazon.com" ? "amazon.com" : host;
+}
+
 async function research({ apiKey, model, instructions, input, signal, verify = false }) {
   const country = searchCountry(input.brief.region);
   const tool = { type: "web_search" };
@@ -101,7 +119,7 @@ function budgetAndDeduplicate(gifts, budget) {
   const names = new Set();
   return gifts.filter((gift) => {
     if (budget !== null && (gift.price === null || gift.price > budget)) return false;
-    const link = listingKey(gift.url);
+    const link = productKey(gift.url);
     const name = gift.name.trim().toLowerCase();
     if (links.has(link) || names.has(name)) return false;
     links.add(link);
@@ -139,7 +157,7 @@ function verifiedListing(result, candidate, brief) {
       || price === null || (shippingCost !== null && (!Number.isFinite(shippingCost) || shippingCost < 0))) return null;
   const { hostname } = productUrl(url);
   if (/(^|\.)(?:serpapi\.com|google\.[a-z]+(?:\.[a-z]+)?)$/.test(hostname)) return null;
-  if (candidate.url && listingKey(candidate.url) !== listingKey(url)) return null;
+  if (candidate.url && productKey(candidate.url) !== productKey(url)) return null;
   if (brief.budget !== null && Math.round((price + (shippingCost ?? 0)) * 100) > Math.round(brief.budget * 100)) {
     return null;
   }

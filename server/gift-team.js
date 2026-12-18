@@ -1,6 +1,6 @@
 import { traceStep, traceInfo } from "./search-trace.js";
 import { productUrl } from "../skills/gift-search/scripts/report.mjs";
-import { listingKey, verifiedGifts } from "./search.js";
+import { listingKey, productKey, retailerKey, verifiedGifts } from "./search.js";
 
 export const MAX_RESEARCH_TURNS = 5;
 
@@ -91,7 +91,32 @@ function proposals(result, seeds) {
       ...(url && { url: url.href }),
       reason,
     }];
-  }).slice(0, 2);
+  }).slice(0, 3);
+}
+
+// Pick at most two leads per scout. Prefer distinct stores when the scouts
+// supplied alternatives, but keep useful leads for a store-specific brief.
+function selectLeads(updates, handoff) {
+  const seen = new Set(handoff.map(item => productKey(item.url)).filter(Boolean));
+  const stores = new Map();
+  const pools = updates.map(update => update.status === "fulfilled" ? [...update.value] : []);
+  const selected = pools.map(() => []);
+  const store = item => retailerKey(item.url) ?? item.merchant?.toLowerCase();
+  const count = item => stores.get(store(item)) ?? 0;
+  for (let pass = 0; pass < 2; pass++) {
+    for (const [index, pool] of pools.entries()) {
+      if (!pool.length) continue;
+      const fresh = pool.filter(item => !seen.has(productKey(item.url)));
+      const choices = fresh.length ? fresh : pool;
+      const best = choices.reduce((a, b) => count(b) < count(a) ? b : a);
+      pool.splice(pool.indexOf(best), 1);
+      selected[index].push(best);
+      const key = productKey(best.url);
+      if (key) seen.add(key);
+      if (store(best)) stores.set(store(best), count(best) + 1);
+    }
+  }
+  return selected;
 }
 
 export async function runGiftTeam(brief, {
@@ -196,11 +221,6 @@ export async function runGiftTeam(brief, {
           const message = clean(response.message, 450);
           if (message) writeHighlight(message);
           const candidates = proposals(response, seedList);
-          onEvent({ kind: "scout-handoff", role: role.name, roleId: role.id, turn, candidates });
-          for (const candidate of candidates) {
-            post(turn, role, `${candidate.name} · ${candidate.reason}`, "lead", candidate.url);
-          }
-          if (!candidates.length) post(turn, role, "No new leads this turn.", "update");
           return candidates;
         } catch (error) {
           signal?.throwIfAborted();
@@ -211,6 +231,7 @@ export async function runGiftTeam(brief, {
       })));
     signal?.throwIfAborted();
 
+    const selected = selectLeads(updates, handoff);
     for (const [index, update] of updates.entries()) {
       const role = team.scouts[index];
       if (update.status === "rejected") {
@@ -219,11 +240,17 @@ export async function runGiftTeam(brief, {
         continue;
       }
       successfulScouts++;
-      for (const { reason, ...candidate } of update.value) {
-        const url = listingKey(candidate.url);
+      const leads = selected[index];
+      onEvent({ kind: "scout-handoff", role: role.name, roleId: role.id, turn, candidates: leads });
+      for (const candidate of leads) {
+        post(turn, role, `${candidate.name} · ${candidate.reason}`, "lead", candidate.url);
+      }
+      if (!leads.length) post(turn, role, "No new leads this turn.", "update");
+      for (const { reason, ...candidate } of leads) {
+        const url = productKey(candidate.url);
         const name = candidate.name.toLowerCase();
         const match = handoff.find((item) => {
-          const priorUrl = listingKey(item.url);
+          const priorUrl = productKey(item.url);
           return (url && priorUrl === url) || ((!url || !priorUrl) && item.name.toLowerCase() === name);
         });
         const contribution = { role: role.name, roleId: role.id, reason };

@@ -19,7 +19,8 @@ import { validateReport } from "../../docs/report.js";
 import { connectRunLinks, linkedRunId } from "../../docs/run-links.js";
 import { examples, runSample } from "../../docs/sample.js";
 import { runGiftTeam } from "../../server/gift-team.js";
-import { hasListingEvidence } from "../../server/claude-acp.js";
+import { listingKey, productKey, verifiedGifts } from "../../server/search.js";
+import { diversifyResults, hasListingEvidence } from "../../server/claude-acp.js";
 import { collectRetailerEvidence, readablePage, retailerThumbnailUrl } from "../../server/retailer-evidence.js";
 
 async function availablePort() {
@@ -98,6 +99,66 @@ test("Sample briefs cover the suggested interests at $25 and label broader alter
   const empty = runSample({ ...narrowBrief, budget: 5 });
   assert.deepEqual(empty.gifts, []);
   assert.equal(empty.discovery, undefined);
+});
+
+test("match alternate product paths without transferring evidence between offers", () => {
+  const original = "https://www.amazon.com/example/dp/B000000001";
+  const url = "https://www.amazon.com/clp/B000000001";
+  const gift = { candidateId: 0, url, price: 9.89, stockQuote: "In stock", currency: "USD",
+    name: "Example set", merchant: "Example shop", category: "Tools", reason: "Compact", caveat: "",
+    inStock: true, shipsToRegion: true, shippingCost: null };
+  const page = { requestedUrl: url, url, text: "In stock $9.89" };
+  const brief = { currency: "USD", budget: 25 };
+  const shortlist = overrides => verifiedGifts(brief, [{ url: original }], [{ ...gift, ...overrides }]);
+  assert.notEqual(listingKey(original), listingKey(url));
+  assert.equal(productKey(original), productKey(url));
+  assert.equal(productKey(original), productKey("https://amazon.com/gp/product/B000000001?utm_source=example"));
+  assert.equal(productKey(original), productKey("https://us.amazon.com/dp/B000000001/"));
+  assert.equal(shortlist({})[0].url, url);
+  assert.ok(hasListingEvidence(gift, [page]));
+  assert.equal(hasListingEvidence(gift, [{ ...page, requestedUrl: original }]), false);
+  for (const other of [
+    url.slice(0, -1) + "2", url + "?seller=other", url + "?variant=other", url + "/other",
+    url.replace(".com", ".com.example.org"), url.replace(".com", ".ca"), url.replace(".com", ".com:8443"),
+    url.replace("www.", "other."), url.replace("/clp/", "/redirect/"), url.replace("https:", "http:"),
+  ]) {
+    assert.equal(shortlist({ url: other }).length, 0, other);
+    assert.equal(hasListingEvidence(gift, [{ ...page, url: other }]), false, other);
+  }
+  for (const overrides of [{ inStock: false }, { shipsToRegion: false }, { shippingCost: 17 }, { currency: "EUR" }]) {
+    assert.equal(shortlist(overrides).length, 0);
+  }
+});
+
+test("surface independent search hits before repeats, preserving every source", () => {
+  const hits = [{ link: "https://www.amazon.com/dp/B000000001" }, { link: "https://us.amazon.com/dp/B000000002" },
+    { link: "https://shop.example.org/one" }, { link: "https://shop.example.org/two" }, { url: "https://maker.example.com/item" }];
+  assert.deepEqual(diversifyResults(hits), [hits[0], hits[2], hits[4], hits[1], hits[3]]);
+});
+
+test("prefer alternate stores within six reviews and preserve single-store searches", async () => {
+  for (const single of [false, true]) {
+    const events = [];
+    const result = await runGiftTeam({ currency: "USD", budget: 25 }, {
+      plan: async () => ({
+        scouts: [1, 2, 3].map(i => ({ name: "Scout " + i, persona: "Research " + i, focus: "Find items" })),
+        reviewer: { name: "Reviewer", persona: "Verifier", focus: "Review" },
+      }),
+      scout: async role => ({ candidates: [1, 2, 3].map(i => ({
+        name: role.id + i, reason: "Fits", merchant: "Example",
+        url: "https://" + (single || i < 3 ? "shop" : role.id) + ".example.org/" + role.id + i,
+      })) }),
+      review: async (_role, _brief, candidates) => {
+        assert.equal(candidates.length, 6);
+        const domains = candidates.map(c => new URL(c.url).hostname);
+        assert.equal(new Set(domains).size, single ? 1 : 4);
+        return { gifts: [], rejected: [], notes: [], fetched: new Set() };
+      },
+      onEvent: event => events.push(event),
+    });
+    assert.equal(result.leads.length, 6);
+    assert.deepEqual(events.filter(e => e.kind === "scout-handoff").map(e => e.candidates.length), [2, 2, 2]);
+  }
 });
 
 test("a direct retailer page must support the price and stock for the same listing", () => {
