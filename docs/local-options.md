@@ -40,6 +40,17 @@ For the separate OpenAI mode, install dependencies with `npm ci`, set `OPENAI_AP
 
 ## Publish or develop
 
-The `docs/` directory can be published with [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site). Offline demos run in the browser. Live searches, chat, and history use a server. See the [Grid deployment guide](../deploy/grid/README.md) for hosted deployment.
+The `docs/` directory can be published with [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site). Offline demos run in the browser. Live searches, chat, and history use a server. See the [hosted deployment guide](../deploy/hosted/README.md) for hosted deployment.
 
 After editing the dashboard, run `npm run build:dashboard` to update the HTML bundled with the skill.
+
+## Optional Langfuse tracing
+
+Tracing is off by default. To opt in, set `GIFT_SEARCH_TRACING=1` and supply your own `LANGFUSE_HOST` (HTTPS), `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` to the process through a secret manager. Optionally set `GIFT_SEARCH_ENVIRONMENT`. No endpoint or keys are bundled. Keep credentials out of reports, browser code and version control.
+
+- The installed skill's dashboard helper records one report handoff with a verified gift count. It cannot measure earlier work inside your assistant.
+- The live harness server records each search attempt, including stops and failures. New completed runs show **Were these results helpful?** with two buttons. Each attempt has one rating ID. A later vote updates it.
+- The default exporter sends random identifiers, timing, outcome and counts. It omits names, accounts, prompts, URLs, gift details and chat.
+- To capture search content on a live harness server, also set `GIFT_SEARCH_TRACE_DETAILS=1`. Everyone with project access can then see submitted briefs, agent prompts and replies, search terms, product URLs and excerpts, decisions, and results. Use a restricted project and appropriate retention. Account profile fields and authentication headers are excluded. Free text may contain personal information.
+- Each attempt has its own trace and feedback score. The saved run ID groups continuations in a session. Tool failures and skipped reviews are distinguished from a failed run. Large fields are capped at 64,000 characters. Model spans represent harness prompts with token counts when reported by the harness. Chat and independent dashboard handoffs are outside search tracing.
+- Demos and shared or exported HTML have no feedback endpoint. A session wipe does not remove already exported telemetry.

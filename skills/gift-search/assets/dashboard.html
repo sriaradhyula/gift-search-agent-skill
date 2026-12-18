@@ -219,10 +219,20 @@ fieldset { min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .report-brief-fields { display: grid; gap: 12px; margin: 0 0 17px; overflow-wrap: anywhere; }
 .report-brief-fields dt { font-size: .75rem; font-weight: 700; color: var(--muted); }
 .report-brief-fields dd { margin: 3px 0 0; font-size: .9rem; line-height: 1.4; }
-.search-history { margin-top: 16px; padding-top: 11px; border-top: 1px solid var(--line); }
-.search-history summary { font-size: .86rem; font-weight: 720; color: var(--green); }
-.search-history .field { margin-top: 12px; margin-bottom: 8px; }
-.search-history .brief-status:not(:empty) { margin: 7px 0 0; }
+.search-history {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: end; gap: 10px 14px;
+  padding: 14px 18px; margin-bottom: 18px; border-radius: var(--radius);
+  background: var(--warm-paper); border: 1px solid var(--warm-line);
+}
+.search-history .field { margin: 0; }
+.search-history select { text-overflow: ellipsis; }
+.search-history .brief-status { grid-column: 1 / -1; margin: 0; }
+.search-history .brief-status:empty { display: none; }
+@media (max-width: 680px) {
+  .search-history { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 12px; gap: 10px; }
+  .search-history .field { grid-column: 1 / -1; grid-row: 1; }
+  .search-history button { align-self: stretch; padding-inline: 6px; font-size: .82rem; }
+}
 #resume-run { margin-bottom: 10px; }
 .interest-suggestions { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 2px; }
 .chip { min-height: 28px; padding: 4px 8px; border-radius: 999px; border: 1px solid var(--chip-border); color: var(--chip-text); background: var(--chip-background); font-weight: 610; font-size: .73rem; }
@@ -452,7 +462,10 @@ body:has(.chat-dock:not([hidden])) .dashboard { padding-block-end: var(--chat-cl
 .card-actions { display: flex; flex-wrap: wrap; justify-content: end; align-items: center; gap: 6px; }
 .inspect-card-link { min-width: 28px; min-height: 28px; font-size: 1.04rem; }
 .research-leads { margin-top: 18px; }
-.research-leads h3 { font-size: 1rem; font-weight: 740; }
+#leads-summary { display: flex; align-items: center; gap: 8px; font-size: 1.12rem; line-height: 1.25; font-weight: 740; }
+#idea-count { padding: 3px 8px; border-radius: 1em; background: var(--chip-background); color: var(--chip-text); font-size: .83rem; }
+.idea-source { display: flex; align-items: center; gap: 6px; }
+:is(#leads-summary, .idea-source) svg { flex: none; }
 .research-leads > p { margin-block: 5px 12px; color: var(--muted); font-size: .84rem; }
 .results-footer { display: flex; justify-content: end; margin-top: 15px; }
 .run-details { margin-top: 16px; color: var(--muted); font-size: .82rem; line-height: 1.55; }
@@ -474,16 +487,26 @@ dialog p:not(.card-category) { margin-top: 10px; line-height: 1.5; }
 #link-inspection-host { font-weight: 740; }
 #link-inspection-url { display: block; margin-top: 5px; padding: 9px; border-radius: 6px; background: var(--wash); overflow-wrap: anywhere; }
 .close-button { position: absolute; top: 12px; right: 12px; width: 32px; height: 32px; border: 0; border-radius: 50%; background: var(--wash); color: var(--ink); font-size: 1.3rem; }
-#leaderboard { width: min(600px, calc(100% - 24px)); padding: clamp(16px, 4vw, 28px); overscroll-behavior: contain; }
+#leaderboard { width: min(1160px, calc(100% - 24px)); padding: clamp(16px, 4vw, 28px); overscroll-behavior: contain; }
 #leaderboard::backdrop { overflow: hidden; overscroll-behavior: contain; }
 #leaderboard-title { font-size: 1.85rem; letter-spacing: -.04em; padding-right: 32px; }
 #leaderboard p, #leaderboard-status { color: var(--muted); font-size: .88rem; line-height: 1.5; }
 .leaderboard-controls { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-block: 16px; }
-#leaderboard-results { max-block-size: 50dvh; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
-#leaderboard table { inline-size: 100%; border-spacing: 0; font-size: .9rem; font-variant-numeric: tabular-nums; }
-#leaderboard :is(th, td) { padding: 10px clamp(6px, 2vw, 14px); text-align: end; }
-#leaderboard :is(th, td):first-child { text-align: start; }
-#leaderboard thead th { position: sticky; inset-block-start: 0; background: var(--wash); color: var(--green); }
+#leaderboard-results { max-block-size: 55dvh; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+#leaderboard table { inline-size: 100%; min-inline-size: 880px; border-spacing: 0; font-size: .9rem; font-variant-numeric: tabular-nums; }
+#leaderboard :is(th, td) { padding: 11px 9px; text-align: end; overflow-wrap: normal; }
+#leaderboard tr > :first-child {
+  position: sticky; inset-inline-start: 0; text-align: start; background: var(--paper);
+  min-inline-size: 9rem; inline-size: clamp(9rem, 17vw, 14rem); overflow-wrap: anywhere;
+  border-inline-end: 1px solid var(--line);
+}
+#leaderboard :is(thead, tfoot) tr > * {
+  position: sticky; z-index: 1; background: var(--wash); color: var(--green); font-weight: 700;
+}
+#leaderboard :is(thead, tfoot) tr > :first-child { z-index: 2; }
+#leaderboard thead th { inset-block-start: 0; }
+#leaderboard tfoot tr > * { inset-block-end: 0; }
+#leaderboard tbody .failure-count { color: light-dark(#9b3618, #ffbd9e); font-weight: 700; }
 #leaderboard tbody tr + tr > * { border-top: 1px solid var(--line); }
 #share-dialog { width: min(540px, calc(100% - 32px)); }
 #refine-dialog { width: min(520px, calc(100% - 32px)); }
@@ -593,6 +616,10 @@ dialog p:not(.card-category) { margin-top: 10px; line-height: 1.5; }
   .holiday-dashboard .inspect-card-link { min-inline-size: 44px; }
   .holiday-dashboard .budget-input input { min-block-size: 42px; }
 }
+
+#feedback:not([hidden]) { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; margin-top: .65rem; }
+#feedback-status { font-size: .87rem; margin-right: .3rem; }
+#feedback button { min-width: 44px; min-height: 44px; padding: .25rem; font-size: 1.12rem; }
 </style>
 </head>
 <body class="holiday-dashboard">
@@ -656,6 +683,18 @@ dialog p:not(.card-category) { margin-top: 10px; line-height: 1.5; }
       <input id="demo-link" aria-label="Demo link" readonly hidden>
       <span id="demo-link-status" class="sr-only" role="status"></span>
     </section>
+    <section id="search-history" class="search-history" aria-label="Search history" hidden>
+      <button id="fresh-search" class="primary" type="button">
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10 3v14M3 10h14"/></svg>
+        New search
+      </button>
+      <div class="field">
+        <label for="saved-runs">Past searches</label>
+        <select id="saved-runs" disabled></select>
+      </div>
+      <button id="load-run" class="secondary" type="button" disabled>Load past search</button>
+      <p id="history-status" class="brief-status" role="status"></p>
+    </section>
     <div class="workspace">
       <section class="workflow-preview" aria-labelledby="workflow-preview-title">
         <h2 id="workflow-preview-title">How the agents work</h2>
@@ -716,6 +755,11 @@ dialog p:not(.card-category) { margin-top: 10px; line-height: 1.5; }
               <div>
                 <h2 id="results-title" tabindex="-1">Gift shortlist</h2>
                 <p id="summary" aria-live="polite"></p>
+                <div id="feedback" role="group" aria-label="Rate search results" hidden>
+                  <span id="feedback-status" role="status"></span>
+                  <button type="button" class="secondary" aria-label="Helpful" title="Helpful">👍</button>
+                  <button type="button" class="secondary" aria-label="Not helpful" title="Not helpful">👎</button>
+                </div>
                 <p id="mode-description"></p>
               </div>
               <div class="results-actions">
@@ -731,8 +775,29 @@ dialog p:not(.card-category) { margin-top: 10px; line-height: 1.5; }
             <div class="card-grid" id="cards"></div>
             <div id="empty" class="empty" hidden><h3 id="empty-title">No matching gifts</h3><p id="empty-message"></p></div>
             <section id="research-leads" class="research-leads" aria-labelledby="leads-summary" hidden>
-              <h3 id="leads-summary"></h3>
-              <p>Leads that didn’t qualify.</p>
+              <h3 id="leads-summary">
+                <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">
+                  <path d="M16 12C4 11 7 1 12 5c2 1 3 4 4 7Zm0 0C28 11 25 1 20 5c-2 1-3 4-4 7Z" fill="none" stroke="#ed5267" stroke-width="3" stroke-linejoin="round"/>
+                  <rect x="5" y="14" width="22" height="15" rx="3" fill="#128477"/>
+                  <rect x="3" y="10" width="26" height="7" rx="2" fill="#35b8a7"/>
+                  <path fill="#ffca4a" d="M13.5 10h5v19h-5zM28 1l1.1 3L32 5l-2.9 1L28 9l-1.1-3L24 5l2.9-1Z"/>
+                </svg>
+                Unverified gift ideas <span id="idea-count"></span>
+              </h3>
+              <p>Check the price, availability, and delivery details with the retailer before buying.</p>
+              <template id="web-icon">
+                <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true">
+                  <circle cx="10" cy="10" r="9" fill="#3385dc"/>
+                  <path fill="#64d9ac" d="M3 5a9 9 0 0 1 9-3.8L10 5 7 6 6 9 3 8Zm5 5 5 1 1 2-3 4-2-2v-2l-2-1Zm8-6 2 3-2 3-2-1-1-3Z"/>
+                </svg>
+              </template>
+              <template id="shopping-icon">
+                <svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true">
+                  <path d="M6 8V6a4 4 0 0 1 8 0v2" fill="none" stroke="currentColor" stroke-width="2"/>
+                  <path d="M3 6h14l1 11-1 1H3l-1-1Z" fill="#e85b69"/>
+                  <path d="M7 10a3 3 0 0 0 6 0" fill="none" stroke="#ffe495" stroke-width="2" stroke-linecap="round"/>
+                </svg>
+              </template>
               <div class="card-grid" id="lead-cards"></div>
             </section>
             <details id="run-details" class="run-details" hidden>
@@ -839,15 +904,6 @@ dialog p:not(.card-category) { margin-top: 10px; line-height: 1.5; }
           </form>
           <button id="new-search" class="secondary" type="button">New search</button>
         </div>
-        <details id="search-history" class="search-history" hidden>
-          <summary>Search history</summary>
-          <div class="field">
-            <label for="saved-runs">Saved runs</label>
-            <select id="saved-runs"></select>
-          </div>
-          <button id="load-run" class="secondary" type="button" disabled>Load run</button>
-          <p id="history-status" class="brief-status" role="status"></p>
-        </details>
         <button id="wipe-session" class="text-link wipe-session" type="button" hidden>Wipe session</button>
       </aside>
     </div>
@@ -869,18 +925,27 @@ dialog p:not(.card-category) { margin-top: 10px; line-height: 1.5; }
   <dialog id="leaderboard" aria-labelledby="leaderboard-title">
     <form method="dialog"><button class="close-button" aria-label="Close leaderboard" autofocus>×</button></form>
     <h1 id="leaderboard-title">Gift Search leaderboard</h1>
-    <p>Each row represents one anonymous account in this environment. Totals include all saved searches, even unfinished ones.</p>
+    <p>Each saved search counts once, including resumed and unfinished searches. No gifts means a completed search with zero verified gifts.</p>
     <div class="leaderboard-controls">
       <span id="leaderboard-status" role="status"></span>
       <button class="secondary" type="button" id="refresh-leaderboard">Refresh</button>
     </div>
-    <div id="leaderboard-results" role="region" tabindex="0" aria-label="Anonymous rankings" hidden>
+    <div id="leaderboard-results" role="region" tabindex="0" aria-label="Searches and failures by user" hidden>
       <table>
         <caption class="sr-only">Accounts ranked by searches, then verified gifts found</caption>
-        <thead><tr><th scope="col">Rank</th><th scope="col">Searches</th><th scope="col">Verified gifts found</th></tr></thead>
+        <thead>
+          <tr>
+            <th scope="col">User</th><th scope="col">Searches</th><th scope="col">Verified gifts</th>
+            <th scope="col">Failed searches</th><th scope="col">Stopped</th><th scope="col">No gifts</th>
+            <th scope="col">Scout failures</th><th scope="col">Bedrock failures</th>
+            <th scope="col">Retailer failures</th><th scope="col">Reviewer failures</th>
+          </tr>
+        </thead>
         <tbody id="leaderboard-rows"></tbody>
+        <tfoot id="leaderboard-totals"></tfoot>
       </table>
     </div>
+    <p>Scout, Bedrock search, retailer and reviewer failures count individual events. They can include retries during successful searches.</p>
   </dialog>
   <dialog id="refine-dialog" aria-labelledby="refine-title">
     <form id="refine-form" autocomplete="off">
@@ -2068,8 +2133,8 @@ function shareContent(report, gifts) {
   };
   return {
     items,
-    title: leadsOnly ? "Gift research leads" : shareTitles[report.mode],
-    context: leadsOnly ? "Unverified leads. Check price, stock, and delivery before buying." : status[report.mode],
+    title: leadsOnly ? "Unverified gift ideas" : shareTitles[report.mode],
+    context: leadsOnly ? "Check price, stock, and delivery before buying." : status[report.mode],
   };
 }
 
@@ -2205,6 +2270,74 @@ function enableShareResults(getResults, download) {
   });
 }
 
+const savedId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+
+// A missing parameter allows automatic restoration. A malformed link must never
+// fall back to the first item in the account's history.
+function linkedRunId(url) {
+  const ids = url.searchParams.getAll("runId");
+  if (!ids.length) return null;
+  return ids.length === 1 && savedId.test(ids[0]) ? ids[0] : "";
+}
+
+function connectRunLinks(page, mount) {
+  const { location, history, parent } = page;
+  const embedded = parent !== page;
+  const envelope = { appId: "gift-search", version: "1.0" };
+  let current = new URL(location.href);
+  const send = (type, fields) => parent.postMessage({ ...envelope, type, ...fields }, location.origin);
+
+  // Browser Back/Forward can switch runs even during a stream. Reload only
+  // the app document so stale requests cannot overwrite the selected run.
+  function restore(next) {
+    if (linkedRunId(next) !== linkedRunId(current) || next.searchParams.get("new") !== current.searchParams.get("new")) {
+      history.replaceState(null, "", next.href);
+      location.reload();
+    }
+    current = next;
+  }
+
+  if (embedded) {
+    page.addEventListener("message", ({ source, origin, data }) => {
+      if (source !== parent || origin === "null" || origin !== location.origin ||
+          data?.appId !== envelope.appId || data.version !== envelope.version ||
+          data.type !== "caipe.agenticApp.navigation.v1" || typeof data.href !== "string") return;
+      const next = URL.parse(data.href, location.origin);
+      if (!next || next.origin !== origin || next.username || next.password || next.pathname !== mount) return;
+      restore(next);
+    });
+    send("caipe.agenticApp.bridge.connect.v1");
+  } else {
+    page.addEventListener("popstate", () => restore(new URL(location.href)));
+  }
+
+  return {
+    initial: linkedRunId(current),
+    restoreLatest: !current.searchParams.has("runId") && current.searchParams.get("new") !== "1" &&
+      !current.searchParams.has("demo") && !current.hash.startsWith("#report="),
+    select(id, { replace = false, fresh = false } = {}) {
+      if (id !== null && !savedId.test(id)) return;
+      if (linkedRunId(current) === id && fresh === (current.searchParams.get("new") === "1")) return;
+      const next = new URL(current);
+      if (fresh) {
+        next.searchParams.set("new", "1");
+        next.searchParams.delete("demo");
+      } else next.searchParams.delete("new");
+      if (id === null) next.searchParams.delete("runId");
+      else {
+        next.searchParams.delete("demo");
+        next.searchParams.set("runId", id);
+      }
+      if (next.hash.startsWith("#report=")) next.hash = "";
+      current = next;
+      if (embedded) {
+        send("caipe.agenticApp.navigate.v1", { href: mount + next.search + next.hash, history: replace ? "replace" : "push" });
+      } else if (replace) history.replaceState(null, "", next.href);
+      else history.pushState(null, "", next.href);
+    },
+  };
+}
+
 
 const select = (id) => document.getElementById(id);
 const form = select("gift-form");
@@ -2229,9 +2362,11 @@ const dialog = select("gift-detail");
 const linkInspection = select("link-inspection");
 const refineDialog = select("refine-dialog");
 const refineForm = select("refine-form");
-const gridMount = document.querySelector('meta[name="gift-search-mount"]')?.content;
+const appMount = document.querySelector('meta[name="gift-search-mount"]')?.content;
+const runLinks = appMount ? connectRunLinks(window, appMount) : null;
+const bookmarkedRun = runLinks?.initial ?? null;
 const wipedSessionKey = "gift-search-session-wiped";
-const liveApi = (path) => `${gridMount ?? "."}/api/${path}`;
+const liveApi = (path) => `${appMount ?? "."}/api/${path}`;
 const reportFragment = "#report=";
 const teamIntroduction = "";
 const regionCurrencies = { US: "USD", CA: "CAD", GB: "GBP", AU: "AUD", DE: "EUR", FR: "EUR", IN: "INR", JP: "JPY" };
@@ -2251,6 +2386,13 @@ let historyEnabled = false;
 let retailerThumbnails = false;
 let wipeEnabled = false;
 let loadingRun = false;
+let restoreLatest = Boolean(runLinks?.restoreLatest);
+function keepDraft() {
+  restoreLatest = false;
+}
+form.addEventListener("input", keepDraft);
+form.addEventListener("click", keepDraft);
+surprise.addEventListener("click", keepDraft);
 let loadedRun;
 let displayedRunId;
 let refinementSource;
@@ -2358,10 +2500,12 @@ function buildLeadCard(lead) {
   appendThumbnail(card, lead.imageUrl);
   const body = element("div", "card-body");
   const source = lead.fromShopping ? "Google Shopping" : "Web discovery";
-  body.append(
-    element("p", "card-category", [source, lead.merchant].filter(Boolean).join(" · ")),
-    element("h3", "", lead.name),
+  const category = element("p", "card-category idea-source");
+  category.append(
+    select(lead.fromShopping ? "shopping-icon" : "web-icon").content.cloneNode(true),
+    [source, lead.merchant].filter(Boolean).join(" · "),
   );
+  body.append(category, element("h4", "", lead.name));
   if (lead.listedPrice) body.append(element("p", "card-reason", `Shopping estimate · ${lead.listedPrice}`));
   body.append(element("p", "card-reason", lead.review));
   const url = productUrl(lead.url);
@@ -2422,7 +2566,8 @@ function render() {
   const details = [brief.recipient, brief.occasion].filter(Boolean).join(" · ");
   const resultType = mode === "live" ? (gifts.length === 1 ? "verified gift" : "verified gifts")
     : (gifts.length === 1 ? "idea" : "ideas");
-  select("summary").textContent = [`${gifts.length} ${resultType}`, details].filter(Boolean).join(" · ") + budget;
+  const ideaCount = leads.length ? `${leads.length} unverified ${leads.length === 1 ? "idea" : "ideas"}` : "";
+  select("summary").textContent = [`${gifts.length} ${resultType}`, ideaCount, details].filter(Boolean).join(" · ") + budget;
   const discoveryStatus = select("discovery-status");
   const sampleAlternatives = select("sample-alternatives");
   sampleAlternatives.hidden = mode !== "sample" || !discovery;
@@ -2433,7 +2578,7 @@ function render() {
   renderGiftCards();
   select("share-results").disabled = !gifts.length && !leads.length;
   select("research-leads").hidden = !leads.length;
-  select("leads-summary").textContent = `${leads.length} research ${leads.length === 1 ? "lead" : "leads"}`;
+  select("idea-count").textContent = String(leads.length);
   select("lead-cards").replaceChildren(...leads.map(buildLeadCard));
   select("empty").hidden = gifts.length > 0 || leads.length > 0;
   select("empty-title").textContent = mode === "live" ? "No verified gifts" : "No matching gifts";
@@ -2476,6 +2621,7 @@ function updateMode() {
   select("research-turns").disabled = !showResearchTurns;
   select("search-availability").hidden = liveSearch || demoMode.checked;
   select("search-history").hidden = !historyEnabled || !liveSearch;
+  select("new-search").hidden = historyEnabled && liveSearch;
   select("wipe-session").hidden = !wipeEnabled;
   updateChatVisibility();
   updateTeamActions();
@@ -2516,6 +2662,7 @@ select("wipe-form").addEventListener("submit", async (event) => {
     } catch {
       // Keep clearing the tab even when browser storage is unavailable.
     }
+    runLinks?.select(null, { replace: true });
     history.replaceState(null, "", location.pathname);
     location.reload();
   } catch (error) {
@@ -2562,10 +2709,49 @@ function updateBudgetLimit() {
   budgetInput.readOnly = priceComparison.checked;
 }
 
-function showReport(nextReport, { runId, visible = true } = {}) {
+const feedback = select("feedback");
+const feedbackStatus = select("feedback-status");
+let ratingTarget;
+
+function showFeedback(runId, version) {
+  ratingTarget = runId && version ? { runId, version } : null;
+  feedback.hidden = !ratingTarget;
+  feedbackStatus.textContent = ratingTarget ? "Were these results helpful?" : "";
+  for (const [index, button] of feedback.querySelectorAll("button").entries()) {
+    button.disabled = false;
+    button.hidden = false;
+    button.onclick = () => submitFeedback(index === 0);
+  }
+}
+
+async function submitFeedback(helpful) {
+  const current = ratingTarget;
+  if (!current || running || current.runId !== displayedRunId) return;
+  const buttons = feedback.querySelectorAll("button");
+  for (const button of buttons) button.disabled = true;
+  feedbackStatus.textContent = "Sending…";
+  try {
+    const response = await fetch(liveApi("feedback"), {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...current, helpful }),
+    });
+    if (current !== ratingTarget) return;
+    if (!response.ok || !(await response.json()).saved) throw new Error();
+    if (current !== ratingTarget) return;
+    feedbackStatus.textContent = "Thanks for your feedback!";
+    for (const button of buttons) button.hidden = true;
+  } catch {
+    if (current !== ratingTarget) return;
+    feedbackStatus.textContent = "Couldn’t send feedback. Try again.";
+    for (const button of buttons) button.disabled = false;
+  }
+}
+
+function showReport(nextReport, { runId, feedbackVersion, visible = true } = {}) {
   report = nextReport;
   reportVisible = visible;
   displayedRunId = runId;
+  showFeedback(runId, feedbackVersion);
   sort.value = "recommended";
   render();
 }
@@ -2604,7 +2790,7 @@ function openReport(nextReport, saved) {
   showReportBrief(brief, saved?.refinementFocus);
   loadedRun = undefined;
   select("resume-run").hidden = true;
-  showReport(nextReport, { runId: saved?.id });
+  showReport(nextReport, { runId: saved?.id, feedbackVersion: saved?.feedbackVersion });
 }
 
 function showBriefForm() {
@@ -2617,13 +2803,27 @@ function showBriefForm() {
   updateMode();
 }
 
-select("new-search").addEventListener("click", () => {
+function newSearch() {
+  if (running || loadingRun) return;
+  keepDraft();
+  runLinks?.select(null, { fresh: true });
+  const harness = harnessChoice.value;
+  form.reset();
+  harnessChoice.value = harness;
+  budgetBeforeComparison = undefined;
+  updateBudgetLimit();
+  updateRecipient();
+  clearBriefFeedback();
+  lastRun = undefined;
+  select("history-status").textContent = "";
   showBriefForm();
-  message();
   resetTeam(teamIntroduction);
   showReport(runSample(readBrief()), { visible: false });
   select("recipient").focus();
-});
+}
+
+select("new-search").addEventListener("click", newSearch);
+select("fresh-search").addEventListener("click", newSearch);
 
 function openInitialReport() {
   const linked = location.hash.startsWith(reportFragment);
@@ -2647,6 +2847,7 @@ window.addEventListener("hashchange", () => {
 
 function setRunning(value) {
   running = value;
+  feedback.hidden = value || !ratingTarget;
   select("brief-fields").disabled = value;
   surprise.disabled = value;
   updateTeamActions();
@@ -2668,7 +2869,7 @@ function updateTeamActions() {
   const canResume = searchesLive() && loadedRun && loadedRun.status !== "running" && harnessOptions.get(loadedRun.harness)?.available;
   select("continue-run").disabled = running || loadingRun || !canResume;
   select("additional-turns").disabled = running || loadingRun || !canResume;
-  select("new-search").disabled = running || loadingRun;
+  select("new-search").disabled = select("fresh-search").disabled = running || loadingRun;
   select("refine-search").disabled = running || loadingRun;
 }
 
@@ -2719,16 +2920,17 @@ async function refreshHistory(preferred = savedRuns.value) {
     const runs = await readHistory(liveApi("runs"));
     const formatDate = new Intl.DateTimeFormat(undefined, { dateStyle: "short", timeStyle: "short" });
     savedRuns.replaceChildren(...runs.map((run) => new Option(
-      [run.status, run.recipient, run.occasion, selectedHarness(run.harness).label, formatDate.format(new Date(run.updatedAt))].filter(Boolean).join(" · "),
+      [formatDate.format(new Date(run.updatedAt)), run.recipient, run.occasion,
+        run.interests?.slice(0, 64), run.status, selectedHarness(run.harness).label].filter(Boolean).join(" · "),
       run.id,
     )));
     if (runs.some(({ id }) => id === preferred)) savedRuns.value = preferred;
     const active = runs.find((run) => run.status === "running");
     if (active && !running && !loadedRun) {
       savedRuns.value = active.id;
-      select("search-history").open = true;
-      status.textContent = "Search in progress. Load the run to see results when ready or to stop it.";
-    } else if (!loadedRun) status.textContent = runs.length ? "" : "No saved research runs yet.";
+      status.textContent = "Search in progress. Load it to follow progress or stop it.";
+    } else if (!loadedRun) status.textContent = runs.length ? "" : "No saved searches yet.";
+    return active ?? runs[0];
   } catch {
     status.textContent = "Could not load saved runs.";
   } finally {
@@ -2755,7 +2957,7 @@ async function followSavedRun(saved) {
     setRunning(true);
     while (saved.status === "running") {
       if (activeSearch && activeSearch.attemptId !== saved.attemptId) {
-        message("This search has restarted. Load the latest run from Search history.");
+        message("This search has restarted. Load the latest run from Past searches.");
         return;
       }
       await new Promise((resolve) => setTimeout(resolve, 3000));
@@ -2770,29 +2972,41 @@ async function followSavedRun(saved) {
   restoreTimeline(`Saved ${harness.label} run`, saved.events, harness);
   if (saved.status === "complete") finishTeam(saved.report.gifts.length);
   else stopTeam();
-  lastRun = { id: saved.id, events: saved.events, report: saved.report, harness, completed: saved.status === "complete" };
+  lastRun = { id: saved.id, feedbackVersion: saved.feedbackVersion, events: saved.events, report: saved.report, harness, completed: saved.status === "complete" };
   const summary = `${saved.completedTurns} ${saved.completedTurns === 1 ? "turn" : "turns"} saved.`;
   status.textContent = saved.status === "complete" ? summary : `Search ${saved.status}. ${summary} Continue from the last completed turn.`;
   select("additional-turns").value = "1";
   message();
 }
 
-select("load-run").addEventListener("click", async () => {
-  if (running || loadingRun || !savedRuns.value) return;
+async function loadSavedRun(id, { replace = false } = {}) {
+  if (running || loadingRun || !id) return;
+  keepDraft();
   loadingRun = true;
+  select("brief-fields").disabled = surprise.disabled = true;
+  select("history-status").textContent = "Loading saved search…";
   updateTeamActions();
   try {
-    const saved = await readHistory(liveApi(`runs/${encodeURIComponent(savedRuns.value)}`));
+    const saved = await readHistory(liveApi(`runs/${encodeURIComponent(id)}`));
+    if (saved.id !== id) throw new Error("The saved run was not found.");
+    runLinks?.select(saved.id, { replace });
     await followSavedRun(saved);
+    if (replace && loadedRun?.status === "complete") {
+      select("history-status").textContent = "Showing your latest search.";
+    }
   } catch (error) {
-    message(running ? "Connection lost. Check Search history when you reconnect." : error.message);
+    select("history-status").textContent = "";
+    message(running ? "Connection lost. Check Past searches when you reconnect." : error.message);
   } finally {
     activeSearch = undefined;
     loadingRun = false;
+    const refresh = !replace || running || !loadedRun;
     setRunning(false);
-    void refreshHistory();
+    if (refresh) void refreshHistory(id);
   }
-});
+}
+
+select("load-run").addEventListener("click", () => loadSavedRun(savedRuns.value));
 
 select("resume-run").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -2826,7 +3040,7 @@ form.addEventListener("submit", async (event) => {
 async function startSearch(body, saved) {
   const harness = selectedHarness(saved?.harness ?? body.harness);
   let runId = saved?.id;
-  let completed;
+  let completed, feedbackVersion;
   const events = saved?.events.slice(0, saved.committedEvents) ?? [];
   message();
   setRunning(true);
@@ -2839,14 +3053,17 @@ async function startSearch(body, saved) {
     });
     if (harnessMode && response.ok) {
       await consumeEvents(response, (event) => {
-        if (event.kind === "report") completed = validateReport(event.report);
+        if (event.kind === "report") {
+          completed = validateReport(event.report);
+          feedbackVersion = event.feedbackVersion;
+        }
         else if (event.kind === "run-started") {
           runId = event.id;
+          if (historyEnabled) runLinks?.select(runId);
           if (event.attemptId) {
             activeSearch = { id: runId, attemptId: event.attemptId };
             updateTeamActions();
-            select("search-history").open = true;
-            select("history-status").textContent = "You can leave this page and return to Search history for results.";
+            select("history-status").textContent = "Search in progress. Bookmark this page to come back to the results.";
           }
         } else if (event.kind === "stopped") {
           throw new Error("Search stopped.");
@@ -2860,9 +3077,9 @@ async function startSearch(body, saved) {
         showReportBrief(completed.brief, body.refinement.focus);
         select("additional-turns").value = "1";
       }
-      showReport(completed, { runId });
+      showReport(completed, { runId, feedbackVersion });
       finishTeam(completed.gifts.length);
-      if (events.length) lastRun = { id: runId, events, report: completed, harness, completed: true };
+      if (events.length) lastRun = { id: runId, feedbackVersion, events, report: completed, harness, completed: true };
     } else {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "Live search could not finish.");
@@ -2875,11 +3092,11 @@ async function startSearch(body, saved) {
         await followSavedRun(current);
         if (current.status === "failed") message(error.message);
       } catch {
-        message("Connection lost. Check Search history when you reconnect.");
+        message("Connection lost. Check Past searches when you reconnect.");
       }
     } else {
       if (harnessMode && error instanceof TypeError) {
-        message("Connection lost. Check Search history before starting another search.");
+        message("Connection lost. Check Past searches before starting another search.");
       } else {
         if (harnessMode) stopTeam();
         message(error.message || "Live search could not finish.");
@@ -2907,13 +3124,14 @@ select("replay-run").addEventListener("click", async () => {
   try {
     const { id, events, report, harness, completed } = lastRun;
     await replayTimeline(events, `Replay · ${harness.label}`, report.gifts.length, { consoleLabel: `${harness.label} console`, completed });
-    showReport(report, { runId: id });
+    showReport(report, { runId: id, feedbackVersion: lastRun.feedbackVersion });
+    if (id) runLinks?.select(id);
   } finally {
     setRunning(false);
   }
 });
 
-const linkedDemo = demoScenarios.find(({ id }) => id === new URLSearchParams(location.search).get("demo"));
+const linkedDemo = bookmarkedRun === null && demoScenarios.find(({ id }) => id === new URLSearchParams(location.search).get("demo"));
 demoOptions.replaceChildren(...demoScenarios.map(({ id, title }) => {
   const input = element("input", "sr-only");
   input.type = "radio";
@@ -2930,6 +3148,8 @@ demoOptions.replaceChildren(...demoScenarios.map(({ id, title }) => {
 const selectedScenario = () => demoOptions.querySelector("input:checked");
 
 function changeMode() {
+  keepDraft();
+  runLinks?.select(demoMode.checked ? null : displayedRunId ?? null);
   message();
   briefStatus.textContent = "";
   updateMode();
@@ -2955,7 +3175,7 @@ const copyDemoLink = select("copy-demo-link");
 copyDemoLink.hidden = location.protocol === "file:";
 copyDemoLink.addEventListener("click", async () => {
   const url = new URL(location.href);
-  if (gridMount) url.pathname = gridMount;
+  if (appMount) url.pathname = appMount;
   url.search = "";
   url.hash = "";
   url.searchParams.set("demo", selectedScenario().value);
@@ -3040,7 +3260,10 @@ async function openRefinement(suggestion) {
   if (!searchesLive() || running || loadingRun || refineDialog.open) return;
   const runId = displayedRunId;
   const currentBrief = currentChatBrief();
+  keepDraft();
   loadingRun = true;
+  select("brief-fields").disabled = surprise.disabled = true;
+  select("history-status").textContent = "Loading saved search…";
   updateTeamActions();
   try {
     const saved = runId && historyEnabled ? await readHistory(liveApi(`runs/${encodeURIComponent(runId)}`)) : undefined;
@@ -3153,11 +3376,27 @@ function enableLeaderboard() {
   const status = select("leaderboard-status");
   const results = select("leaderboard-results");
   const body = select("leaderboard-rows");
+  const footer = select("leaderboard-totals");
+  const columns = ["searches", "gifts", "failed", "stopped", "empty", "scoutFailures", "webFailures", "retailerFailures", "reviewFailures"];
+  function renderRow(name, values) {
+    const tr = element("tr");
+    const user = element("th", "", name);
+    user.scope = "row";
+    tr.append(user);
+    for (const field of columns) {
+      const value = values[field];
+      const cell = element("td", "", value.toLocaleString());
+      if (value && (field === "failed" || field.endsWith("Failures"))) cell.className = "failure-count";
+      tr.append(cell);
+    }
+    return tr;
+  }
   let pending;
   function clear() {
     pending?.abort();
     results.hidden = true;
     body.replaceChildren();
+    footer.replaceChildren();
     status.textContent = "";
   }
   async function load() {
@@ -3182,20 +3421,19 @@ function enableLeaderboard() {
         status.textContent = `No saved searches as of ${updated}.`;
         return;
       }
-      let searches = 0;
-      let gifts = 0;
-      const entries = rows.map((row, index) => {
-        searches += row.searches;
-        gifts += row.gifts;
-        const tr = element("tr");
-        const rank = element("th", "", String(index + 1));
-        rank.scope = "row";
-        tr.append(rank, element("td", "", row.searches.toLocaleString()), element("td", "", row.gifts.toLocaleString()));
-        return tr;
+      const totals = Object.fromEntries(columns.map((field) => [field, 0]));
+      const entries = rows.map((row) => {
+        for (const field of columns) {
+          if (!Number.isSafeInteger(row[field]) || row[field] < 0) throw new Error("Invalid count");
+          totals[field] += row[field];
+        }
+        return renderRow(row.name, row);
       });
       body.replaceChildren(...entries);
+      footer.replaceChildren(renderRow("Total", totals));
       results.hidden = false;
-      status.textContent = `${searches.toLocaleString()} searches · ${gifts.toLocaleString()} verified gifts · Updated ${updated}`;
+      const count = (value, label) => `${value.toLocaleString()} ${label}${value === 1 ? "" : label === "search" ? "es" : "s"}`;
+      status.textContent = `${count(rows.length, "user")} · ${count(totals.searches, "search")} · ${count(totals.gifts, "verified gift")} · Updated ${updated}`;
     } catch {
       if (!controller.signal.aborted) status.textContent = "Could not load saved searches. Try Refresh.";
     } finally {
@@ -3214,14 +3452,14 @@ function enableLeaderboard() {
 
 async function checkLiveAvailability() {
   // A static site can omit this endpoint. An HTML fallback also leaves the demo available.
-  if (!gridMount && !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) return;
+  if (!appMount && !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) return;
   try {
     const response = await fetch(liveApi("config"));
     if (!response.ok || !response.headers.get("Content-Type")?.includes("application/json")) return;
     const config = await response.json();
     liveReady = config.live === true;
-    if (gridMount && liveReady && config.leaderboard === true) enableLeaderboard();
-    wipeEnabled = Boolean(gridMount) && liveReady && config.sessionWipe === true;
+    if (appMount && liveReady && config.leaderboard === true) enableLeaderboard();
+    wipeEnabled = Boolean(appMount) && liveReady && config.sessionWipe === true;
     if (config.claude === true) {
       harnessMode = true;
       const available = config.harnesses ?? [{ id: "claude", label: "Claude Code", available: true }];
@@ -3244,8 +3482,6 @@ async function checkLiveAvailability() {
       });
       historyEnabled = config.history === true;
       retailerThumbnails = config.retailerThumbnails === true;
-      if (gridMount && historyEnabled) select("search-history").open = true;
-      void refreshHistory();
     }
   } catch {
     // A separate server is optional for the sample and import workflows.
@@ -3255,13 +3491,8 @@ async function checkLiveAvailability() {
 updateRecipient();
 updateInterestSuggestions();
 render();
-openInitialReport();
-if (gridMount) {
-  const guide = select("skill-guide");
-  const guideUrl = new URL(guide.href);
-  if (location.hostname === "grid.outshift.io") guideUrl.searchParams.set("from", "grid");
-  else if (location.hostname === "grid.preview.outshift.io") guideUrl.searchParams.set("from", "grid-preview");
-  guide.href = guideUrl.href;
+if (bookmarkedRun === null) openInitialReport();
+if (appMount) {
   form.autocomplete = "off";
   select("claude-chat").autocomplete = "off";
   try {
@@ -3276,6 +3507,19 @@ if (gridMount) {
 if (linkedDemo && !form.hidden) demoMode.checked = true;
 updateMode();
 const liveAvailability = checkLiveAvailability().finally(updateMode);
+async function restoreSearch() {
+  if (!historyEnabled) {
+    if (bookmarkedRun !== null) message("Saved searches are unavailable. Reload to try again.");
+    return;
+  }
+  if (bookmarkedRun) return loadSavedRun(bookmarkedRun);
+  if (bookmarkedRun === "") message("Invalid saved run link. Choose a past search above.");
+  const latest = await refreshHistory();
+  if (latest && restoreLatest && searchesLive() && !form.hidden && !running && !loadingRun && !reportVisible) {
+    await loadSavedRun(latest.id, { replace: true });
+  }
+}
+void liveAvailability.then(restoreSearch);
 </script>
 </body>
 </html>

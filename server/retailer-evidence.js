@@ -1,8 +1,10 @@
+import { failureReason, traceFailure, traceInfo, traceStep } from "./search-trace.js";
 import { lookup } from "node:dns/promises";
 import { get } from "node:https";
 import { isIP } from "node:net";
 import { gunzipSync } from "node:zlib";
 import { productUrl } from "../skills/gift-search/scripts/report.mjs";
+import { listingKey, retailerKey } from "./search.js";
 import { searchCountry } from "../skills/gift-search/scripts/shopping.mjs";
 
 const agentCoreEndpoint = process.env.GIFT_AGENTCORE_WEB_SEARCH_ENDPOINT?.trim();
@@ -102,20 +104,35 @@ function pageExcerpt(html) {
 
 async function fetchPublicResource(input, signal, options) {
   let url = retailerUrl(input);
-  if (!url) return { error: "Enter a public HTTPS retailer URL." };
+  if (!url) {
+    traceFailure("Invalid or disallowed retailer URL");
+    return { error: "Enter a public HTTPS retailer URL." };
+  }
   const requestedUrl = url.href;
   try {
     for (let step = 0; step < 4; step++) {
-      const page = await openPublicResource(url, signal, options);
+      const page = await traceStep(`GET ${url.hostname}`, "tool", { url: url.href, hop: step + 1 }, async () => {
+        const response = await openPublicResource(url, signal, options);
+        traceInfo({ httpStatus: response.status });
+        if (response.status >= 400) traceFailure("Retailer HTTP " + response.status);
+        return response;
+      }, ({ status, location, type, body }) => ({ status, location, type, bytes: body?.length }));
+      traceInfo({ httpStatus: page.status });
       if ([301, 302, 303, 307, 308].includes(page.status) && page.location) {
         url = retailerUrl(new URL(page.location, url).href);
-        if (!url) break;
+        if (!url) { traceFailure("Invalid or disallowed redirect"); break; }
         continue;
       }
-      if (page.status !== 200 || !page.body?.length) return { requestedUrl, status: page.status, error: "Retailer content unavailable." };
+      if (page.status !== 200 || !page.body?.length) {
+        traceFailure(page.status !== 200 ? "Retailer HTTP " + page.status : page.body ? "Empty retailer page" : "Unsupported content type");
+        return { requestedUrl, status: page.status, error: "Retailer content unavailable." };
+      }
       return { requestedUrl, url: url.href, ...page };
     }
-  } catch {}
+    if (url) traceFailure("Too many redirects");
+  } catch (error) {
+    traceFailure(signal.aborted ? signal.reason?.name === "TimeoutError" ? "Retailer timed out" : "Request cancelled" : failureReason(error));
+  }
   return { requestedUrl, error: "The retailer could not be opened." };
 }
 
@@ -125,13 +142,16 @@ export function readablePage(body) {
     try {
       body = gunzipSync(body, { maxOutputLength: pageRequest.maxBytes });
     } catch {
+      traceFailure("Invalid or oversized gzip response");
       return null;
     }
   }
   const html = body.toString("utf8");
-  if (html.includes("\0") || (html.match(/\uFFFD/g)?.length ?? 0) > html.length / 100) return null;
+  if (html.includes("\0") || (html.match(/\uFFFD/g)?.length ?? 0) > html.length / 100) { traceFailure("Binary or invalid page encoding"); return null; }
   const excerpt = pageExcerpt(html);
   const blocked = !excerpt.structured && /access denied|verify (that )?you are human|just a moment|captcha|request blocked/i.test(excerpt.text.slice(0, 450));
+  if (blocked) traceFailure("Retailer blocked automated access or requested a CAPTCHA");
+  else if (!(excerpt.text || excerpt.structured)) traceFailure("No readable content in page");
   return blocked || !(excerpt.text || excerpt.structured) ? null : excerpt;
 }
 
@@ -196,23 +216,60 @@ export async function fetchRetailerThumbnail(product, signal) {
   return body && imageSignatureMatches(type, body) ? { type, body } : null;
 }
 
-async function searchWeb(query, brief, key, signal) {
+// Rank a wider pool locally on discovery calls only. Keep all six slots
+// available for a lone store and never apply this to exact product evidence.
+export function diverseHits(hits) {
+  const counts = new Map();
+  const seen = new Set();
+  return hits.flatMap(hit => {
+    const key = listingKey(hit.link);
+    if (!key || seen.has(key)) return [];
+    seen.add(key);
+    const store = retailerKey(hit.link);
+    const rank = counts.get(store) ?? 0;
+    counts.set(store, rank + 1);
+    return [{ hit, rank, marketplace: store === "amazon.com" }];
+  }).sort((a, b) => a.rank - b.rank || Number(a.marketplace) - Number(b.marketplace))
+    .slice(0, 6).map(({ hit }) => hit);
+}
+
+// Restrict discovery for the specialist scouts only. Exact listing lookups,
+// shipping checks and the unrestricted scout never use this filter.
+export function webSearchRequest(query, independent) {
+  const text = independent ? query.replace(/(^|\s)site:(?:[\w-]+\.)*amazon\.com(?=\s|$)/gi, " ").trim() : query;
+  const request = {
+    webSearchId: "web-search.v1", searchQuery: [...(text || query)].slice(0, 200).join(""),
+    maxResults: independent ? 12 : 6,
+  };
+  if (independent) request.filters = { domainFilter: { exclude: ["amazon.com"] } };
+  return request;
+}
+
+async function searchWeb(query, brief, key, signal, independent) {
   if (usesAgentCoreSearch) {
     try {
       const { BedrockAgentCoreClient, InvokeWebSearchCommand } = await import("@aws-sdk/client-bedrock-agentcore");
       agentCoreClient ??= new BedrockAgentCoreClient({
         region: agentCoreRegion, endpoint: agentCoreEndpoint, maxAttempts: 2,
       });
-      const { results = [] } = await agentCoreClient.send(new InvokeWebSearchCommand({
-        webSearchId: "web-search.v1", searchQuery: [...query].slice(0, 200).join(""), maxResults: 6,
-      }), { abortSignal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]) });
-      return {
-        query,
-        results: results.filter(({ url }) => retailerUrl(url)).map(({ title, url, text }) => ({
-          title: title ?? new URL(url).hostname, link: url, snippet: text.slice(0, 300),
-        })),
-      };
-    } catch {
+      const command = new InvokeWebSearchCommand(webSearchRequest(query, independent));
+      let attempt = 0;
+      // Wrap the transport inside the SDK retry loop. Never record signed HTTP headers or request bodies.
+      command.middlewareStack.addRelativeTo(next => args =>
+        traceStep(`Bedrock request ${++attempt}`, "tool", { attempt }, () => next(args),
+          result => ({ httpStatus: result.response?.statusCode, results: result.output?.results?.length })),
+      { relation: "after", toMiddleware: "retryMiddleware", name: "observeSearchAttempt" });
+      const { results = [], $metadata } = await agentCoreClient.send(command, {
+        abortSignal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
+      });
+      traceInfo({ attempts: $metadata?.attempts, httpStatus: $metadata?.httpStatusCode });
+      const hits = results.filter(({ url }) => retailerUrl(url)).map(({ title, url, text }) => ({
+        title: title ?? new URL(url).hostname, link: url, snippet: text.slice(0, 300),
+      }));
+      return { query, results: independent ? diverseHits(hits) : hits };
+    } catch (error) {
+      traceInfo({ attempts: error?.$metadata?.attempts, httpStatus: error?.$metadata?.httpStatusCode });
+      traceFailure(failureReason(error));
       if (signal.aborted) signal.throwIfAborted();
       return { query, error: "AgentCore Web Search was unavailable." };
     }
@@ -238,7 +295,7 @@ async function searchWeb(query, brief, key, signal) {
   return { query, error: "Google web search was unavailable." };
 }
 
-export async function collectRetailerEvidence(lookups, { brief, key, signal, activity }) {
+export async function collectRetailerEvidence(lookups, { brief, key, signal, activity, independent = false }) {
   const requests = [...new Set(lookups.filter((item) => typeof item === "string").map((item) => item.trim()).filter(Boolean))];
   return Promise.all(requests.map(async (input) => {
     const url = retailerUrl(input);
@@ -246,7 +303,14 @@ export async function collectRetailerEvidence(lookups, { brief, key, signal, act
     const tool = isPage ? "Retailer page" : usesAgentCoreSearch ? "AgentCore Web Search" : "Web search";
     const detail = url ? url.hostname + url.pathname : input.slice(0, 200);
     activity({ kind: "claude-tool", tool, detail: detail.slice(0, 200), status: "pending" });
-    const evidence = isPage ? await fetchRetailer(input, signal) : await searchWeb(input.slice(0, 220), brief, key, signal);
+    const label = isPage ? `Retailer · ${url?.hostname ?? "invalid URL"}` : usesAgentCoreSearch ? "Bedrock · AgentCore Web Search" : tool;
+    const evidence = await traceStep(label, "tool", isPage ? { url: input } : { query: input }, async () => {
+      const result = isPage
+        ? await fetchRetailer(input, signal)
+        : await searchWeb(input.slice(0, 220), brief, key, signal, independent);
+      if (result.error && !isPage && !usesAgentCoreSearch) traceFailure(result.error);
+      return result;
+    });
     activity({ kind: "claude-tool", tool, detail: detail.slice(0, 200), status: evidence.error ? "failed" : "completed" });
     return evidence;
   }));

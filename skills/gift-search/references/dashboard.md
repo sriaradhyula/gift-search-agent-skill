@@ -25,3 +25,7 @@ node "/path/to/gift-search/scripts/open-dashboard.mjs" "./gift-report.json"
 The launcher writes a self-contained HTML dashboard next to the JSON report and tries to open it in the default browser. Return the printed absolute path as a clickable Markdown link, such as `[Open the gift dashboard](/absolute/path/gift-dashboard.html)`. Use `--no-open` when the session is headless or the user asks to skip opening the browser.
 
 If the user names a running Gift Search dashboard, first generate the local HTML with `--no-open` so you have its link. Then run the launcher with `--dashboard-url` and the requested URL, for example `--dashboard-url http://127.0.0.1:8000`. The running dashboard loads the report from the URL fragment. Use a trusted dashboard URL the user asked to use.
+
+### Optional tracing
+
+The dashboard helper works offline by default. With explicit opt-in (`GIFT_SEARCH_TRACING=1`) and your own `LANGFUSE_HOST` (HTTPS), `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` in the helper environment, it records a report handoff and verified gift count. Never put keys in the brief or generated file. The static dashboard does not send feedback.

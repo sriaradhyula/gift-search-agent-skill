@@ -1,3 +1,4 @@
+import { traceStep, traceFailure, traceInfo } from "./search-trace.js";
 import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, readFile, readdir, rm } from "node:fs/promises";
 import { isIP } from "node:net";
@@ -7,14 +8,14 @@ import { createInterface } from "node:readline";
 import { productUrl } from "../skills/gift-search/scripts/report.mjs";
 import { discoverShopping } from "../skills/gift-search/scripts/shopping.mjs";
 import { runGiftTeam } from "./gift-team.js";
-import { allGridUsers, gridStorageKey } from "./grid-session.js";
-import { listingKey, liveReport } from "./search.js";
+import { allHostedUsers, hostedStorageKey } from "./hosted-session.js";
+import { listingKey, liveReport, productKey } from "./search.js";
 import { claudeUsesLiteLLM, harnessCommand, harnessEnvironment, harnesses } from "./harnesses.js";
 import { collectRetailerEvidence, usesAgentCoreSearch } from "./retailer-evidence.js";
 
 const skillPath = new URL("../skills/gift-search/SKILL.md", import.meta.url);
 const sessionDir = process.env.GIFT_SESSION_DIR?.trim();
-export const managedSessionFiles = Boolean(gridStorageKey && sessionDir);
+export const managedSessionFiles = Boolean(hostedStorageKey && sessionDir);
 
 async function createWorkspace(prefix, account) {
   if (!account) return mkdtemp(join(tmpdir(), prefix));
@@ -41,8 +42,8 @@ const maxBudgetUsd = budgetSetting ? Number(budgetSetting) : undefined;
 if (maxBudgetUsd !== undefined && (!Number.isFinite(maxBudgetUsd) || maxBudgetUsd <= 0)) {
   throw new Error("GIFT_CLAUDE_SESSION_BUDGET_USD must be a positive dollar amount.");
 }
-if (allGridUsers && (!claudeUsesLiteLLM || !(maxBudgetUsd > 0 && maxBudgetUsd <= 1))) {
-  throw new Error("Shared Grid live search requires LiteLLM and a Claude session budget of at most $1.");
+if (allHostedUsers && (!claudeUsesLiteLLM || !(maxBudgetUsd > 0 && maxBudgetUsd <= 1))) {
+  throw new Error("Shared hosted live search requires LiteLLM and a Claude session budget of at most $1.");
 }
 
 function hasNativeWebTools(harness) {
@@ -152,7 +153,13 @@ async function withHarnessSession(harness, cwd, signal, requestedTools, activity
       const message = /auth|log.?in|credential|sign.?in/i.test(error?.message ?? "")
         ? `Sign in with the ${label} CLI and try again.`
         : `${label} could not complete the request.`;
-      if (error) reject(new Error(message));
+      if (error) {
+        const cause = String(error.message ?? "");
+        const category = /budget.?exceeded|budget limit/i.test(cause) ? "Model budget exceeded"
+          : /rate.limit|throttl|429/i.test(cause) ? "Model rate limit exceeded"
+          : /timeout|timed out/i.test(cause) ? "Model timed out" : message;
+        reject(Object.assign(new Error(message), { traceReason: category }));
+      }
       else resolve(result);
     }
   });
@@ -166,16 +173,36 @@ async function withHarnessSession(harness, cwd, signal, requestedTools, activity
     });
   }
 
-  async function ask(prompt, receiveText) {
+  let sequence = 0;
+  function ask(prompt, receiveText) {
+    return traceStep(`${label} · prompt ${++sequence}`, "generation", prompt, async () => {
+      if (harness === "claude" && claudeUsesLiteLLM) traceInfo({ model: process.env.GIFT_CLAUDE_LITELLM_MODEL });
+      try {
+        return await sendPrompt(prompt, receiveText);
+      } catch (error) {
+        if (signal.aborted) traceFailure(signal.reason?.name === "TimeoutError" ? "Model timed out" : "Search stopped");
+        else if (error.traceReason) traceFailure(error.traceReason);
+        throw error;
+      }
+    }, result => result.text);
+  }
+
+  async function sendPrompt(prompt, receiveText) {
     signal.throwIfAborted();
     // Only the model conversation carries over. Each response has its own parser and tool events.
     calls.clear();
     text = "";
     onText = receiveText;
-    const { stopReason } = await request("session/prompt", {
+    const { stopReason, usage } = await request("session/prompt", {
       sessionId: activeSession, prompt: Array.isArray(prompt) ? prompt : [{ type: "text", text: prompt }],
     });
-    if (stopReason !== "end_turn") throw new Error(`${label} stopped before returning a response.`);
+    if (Number.isSafeInteger(usage?.inputTokens) && Number.isSafeInteger(usage?.outputTokens)) {
+      traceInfo({ usage: { input: usage.inputTokens, output: usage.outputTokens } });
+    }
+    if (stopReason !== "end_turn") {
+      traceFailure("Model stopped · " + (["max_tokens", "max_turn_requests", "refusal", "cancelled"].includes(stopReason) ? stopReason : "unexpected stop"));
+      throw new Error(`${label} stopped before returning a response.`);
+    }
     const fetched = new Set([...calls.values()]
       .filter((call) => call.name === "WebFetch" && call.status === "completed" && fetchable(call.rawInput?.url))
       .map((call) => listingKey(call.rawInput.url)));
@@ -266,6 +293,14 @@ function receiveMemory(writeHighlight) {
   };
 }
 
+// Keep one scout unrestricted. Other scouts look beyond the marketplace
+// that dominated discovery, unless the brief explicitly calls for it.
+export function preferIndependentStores({ id }, brief, focus) {
+  return !id.endsWith("-1") && !/\b(?:amazon|asin|amzn)\b/i.test(
+    [brief.interests, brief.recipient, brief.occasion, brief.region, brief.exclude, focus].join(" "),
+  );
+}
+
 const sharedLookupInstructions = [
   "You can ask the dashboard for public evidence. Return only an object with a lookups array of search phrases or exact HTTPS product or shipping-policy URLs. Use at most four lookups per request.",
   "After a lookup, the dashboard sends the results. Keep your original assignment. Web search snippets can identify possible products. Verify price, variant, stock, and regional delivery from retrieved retailer pages or official shipping policy.",
@@ -276,7 +311,8 @@ async function researchRole(harness, { skill, job, instructions, data, required,
   const evidence = [];
   const fetched = new Set();
   async function lookUp(items) {
-    const results = await collectRetailerEvidence(items, { brief: data.brief, key, signal, activity });
+    const independent = required.includes("candidates") && preferIndependentStores(data.assignment, data.brief, data.focus);
+    const results = await collectRetailerEvidence(items, { brief: data.brief, key, signal, activity, independent });
     evidence.push(...results);
     for (const match of results) {
       if (match.url && match.requestedUrl) fetched.add(listingKey(match.requestedUrl));
@@ -314,6 +350,7 @@ export function hasListingEvidence(gift, evidence) {
   const url = listingKey(gift.url);
   const normalize = (text) => text.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
   const quote = normalize(gift.stockQuote);
+  const product = productKey(gift.url);
   if (!url || quote.length < 3 || quote.length > 180 || /out\s*of\s*stock|sold out|unavailable|not in stock/.test(quote)) return false;
   const [whole, fraction] = gift.price.toFixed(2).split(".");
   const amount = whole.replace(/\B(?=(\d{3})+(?!\d))/g, "[., ]?");
@@ -322,6 +359,8 @@ export function hasListingEvidence(gift, evidence) {
   const price = new RegExp(`(?<!\\d)(?<!\\d[.,])${amount}${cents}(?!\\d|[.,]\\d)`);
   return evidence.some((page) => {
     if (page.error || !page.url || listingKey(page.requestedUrl) !== url) return false;
+    // A redirect to another product must not supply evidence for an alias.
+    if (product !== url && productKey(page.url) !== product) return false;
     const content = normalize(`${page.structured ?? ""}\n${page.text ?? ""}`);
     const stockText = content.replace(/(?:not (?:currently )?in stock|out\s*of\s*stock|sold out|unavailable|not available|cannot add to cart)/g, " ");
     return stockText.includes(quote) && price.test(content);
@@ -333,7 +372,7 @@ export async function searchWithHarness(brief, {
   onEvent = () => {}, onCheckpoint = async () => {},
 }) {
   const skill = await readFile(skillPath, "utf8");
-  const shopping = serpApiKey ? discoverShopping(brief, serpApiKey, signal).catch(() => null) : Promise.resolve(null);
+  const shopping = serpApiKey ? traceStep("Shopping discovery", "tool", brief, () => discoverShopping(brief, serpApiKey, signal)).catch(() => null) : Promise.resolve(null);
   const cwd = await createWorkspace("gift-search-acp-", account);
   async function makeReport(team) {
     const discovery = await shopping;
@@ -378,6 +417,9 @@ export async function searchWithHarness(brief, {
           "Treat the current brief and its approved follow-up focus as the search scope.",
           "If no interests are given, use the recipient, occasion, and budget to find broadly suitable gifts.",
           "Read the shared board. Use earlier leads, verification decisions, and open questions to choose a fresh search angle. Avoid leads already posted.",
+          preferIndependentStores(role, brief, focus)
+            ? "Find two different direct sellers. Another scout covers Amazon, so use non-Amazon product URLs and search for makers or specialty shops. Honor store restrictions in the brief."
+            : "Consider any retailer within the brief. Prefer readable product pages with price and stock.",
           "Send up to two new leads. Consider the Google Shopping seeds. Use a dashboard lookup or any available web search tool to find specific retailer URLs.",
           "For a matching seed, preserve its seedId. For any other lead use null and give a direct HTTPS retailer product URL. A seed can have a null URL.",
           memoryInstruction,
@@ -407,6 +449,7 @@ export async function searchWithHarness(brief, {
           ] : []),
           "If the listing does not show delivery coverage, find and open the retailer's shipping policy using the same tools. Explicit coverage for the destination in the policy is enough if the item is eligible. A storefront locale alone is insufficient. Give the policy URL in notes when it establishes coverage.",
           "Include only listings with confirmed price, stock, and destination. Use null for unknown shipping cost and disclose it. Include known shipping in the budget. Treat estimated arrival separately from destination, flag uncertainty, and exclude known late items. Do not add products to a cart.",
+          "Use the exact URL you verified. Alternate Amazon paths must match the ASIN, variant and offer. Avoid repeating blocked requests.",
           "Check the most promising leads first. For each rejected or unreviewed candidate, state which checks succeeded and what remains unconfirmed. If a scout URL fails and you find a replacement for the same product, give its exact URL in notes so the scouts can submit it in the next turn.",
           ...(brief.comparePriceBands ? ["Check the strongest lead in each requested price range before checking additional leads at the same price."] : []),
           `Format: {"gifts":[{"candidateId":0,"name":"Item","category":"Category","price":25,"currency":"USD","merchant":"Store","url":"https://retailer.example/item","reason":"Why it fits","caveat":"Tax or delivery caveat","inStock":true,${requirePageEvidence ? '"stockQuote":"In stock",' : ""}"shipsToRegion":true,"shippingCost":null}],"rejected":[{"candidateId":1,"reason":"Retailer could not confirm stock"}],"notes":[]}`,
@@ -421,6 +464,11 @@ export async function searchWithHarness(brief, {
         const { notes } = response;
         const rejected = Array.isArray(response.rejected) ? response.rejected : [];
         const gifts = response.gifts.filter((gift) => {
+          const original = candidates.find(candidate => candidate.candidateId === gift?.candidateId)?.url;
+          if (original && productKey(original) !== productKey(gift?.url)) {
+            rejected.push({ candidateId: gift?.candidateId, reason: "The reviewed page was for a different product or offer." });
+            return false;
+          }
           if (!requirePageEvidence || hasListingEvidence(gift, evidence)) return true;
           rejected.push({ candidateId: gift?.candidateId, reason: "The retailer page did not confirm both the listed price and stock." });
           return false;
@@ -431,7 +479,7 @@ export async function searchWithHarness(brief, {
         };
       },
     });
-    return await makeReport(team);
+    return await traceStep("Build shortlist", "chain", { brief }, () => makeReport(team));
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }

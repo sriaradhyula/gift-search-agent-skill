@@ -10,6 +10,6 @@
 !docs/
 !docs/**
 !deploy/
-!deploy/grid/
-!deploy/grid/live-proxy.js
-!deploy/grid/worker-relay.js
+!deploy/hosted/
+!deploy/hosted/live-proxy.js
+!deploy/hosted/worker-relay.js

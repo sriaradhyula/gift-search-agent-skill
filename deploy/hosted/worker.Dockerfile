@@ -9,7 +9,7 @@ ENV PATH=/opt/gift-agent/node_modules/.bin:$PATH DISABLE_AUTOUPDATER=1
 COPY server/ ./server/
 COPY skills/ ./skills/
 COPY docs/ ./docs/
-COPY deploy/grid/live-proxy.js deploy/grid/worker-relay.js ./deploy/grid/
+COPY deploy/hosted/live-proxy.js deploy/hosted/worker-relay.js ./deploy/hosted/
 
 USER node
 CMD ["node", "server/index.js", "--claude-acp"]

@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import { jwtVerify } from "jose";
 import { readDashboardAsset } from "../../server/dashboard-assets.js";
-import { allGridUsers, gridAccountKey, gridSubject as liveSubject } from "../../server/grid-session.js";
+import { allHostedUsers, hostedAccountKey, displayName, hostedSubject as liveSubject } from "../../server/hosted-session.js";
 import { forwardLiveRequest, isLiveRoute, replyJson } from "./live-proxy.js";
 import registration from "./registration.json" with { type: "json" };
 
@@ -14,10 +14,10 @@ if (key.length < 32) throw new Error("AGENTIC_APP_TOKEN_SECRET must contain at l
 
 const port = Number(process.env.PORT || 8080);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid PORT.");
-const adminEmail = process.env.GIFT_GRID_ADMIN_EMAIL?.trim().toLowerCase();
-const workerToken = process.env.GIFT_GRID_LIVE_TOKEN?.trim();
-const workerOrigin = process.env.GIFT_GRID_LIVE_WORKER && new URL(process.env.GIFT_GRID_LIVE_WORKER);
-const browserOrigin = process.env.GIFT_GRID_BROWSER_ORIGIN;
+const adminEmail = process.env.GIFT_HOSTED_ADMIN_EMAIL?.trim().toLowerCase();
+const workerToken = process.env.GIFT_HOSTED_LIVE_TOKEN?.trim();
+const workerOrigin = process.env.GIFT_HOSTED_LIVE_WORKER && new URL(process.env.GIFT_HOSTED_LIVE_WORKER);
+const browserOrigin = process.env.GIFT_HOSTED_BROWSER_ORIGIN;
 const liveEnabled = Boolean(liveSubject && /^[a-f0-9]{64}$/.test(workerToken ?? "") &&
   workerOrigin?.protocol === "http:" && !workerOrigin.username && !workerOrigin.password &&
   workerOrigin.pathname === "/" && !workerOrigin.search && !workerOrigin.hash && browserOrigin);
@@ -62,13 +62,17 @@ const server = createServer(async (request, response) => {
     const admin = liveEnabled && identity.sub === liveSubject && typeof identity.email === "string" &&
       /^[^\s@,;]+@[^\s@,;]+$/.test(adminEmail ?? "") && identity.email.trim().toLowerCase() === adminEmail;
     if (path === "/api/admin/leaderboard" && !admin) return replyJson(response, 403, { error: "Access denied." });
-    const canSearch = liveEnabled && (allGridUsers || identity.sub === liveSubject);
+    const canSearch = liveEnabled && (allHostedUsers || identity.sub === liveSubject);
     if (path === "/api/config" && !canSearch) return replyJson(response, 200, { live: false });
-    if (!canSearch) return replyJson(response, liveEnabled ? 403 : 404, { error: "Live search is unavailable for this Grid account." });
+    if (!canSearch) return replyJson(response, liveEnabled ? 403 : 404, { error: "Live search is unavailable for this account." });
     if (request.method === "POST" && (request.headers.origin !== browserOrigin || request.headers["sec-fetch-site"] === "cross-site")) {
-      return replyJson(response, 403, { error: "Open Gift Search in Grid to start a live run." });
+      return replyJson(response, 403, { error: "Open Gift Search on the host to start a live run." });
     }
-    return forwardLiveRequest(request, response, workerOrigin, { token: workerToken, path, gridAccount: gridAccountKey(identity.sub), admin });
+    const name = path === "/api/search" && adminEmail ? displayName(identity.name) : "";
+    return forwardLiveRequest(request, response, workerOrigin, {
+      token: workerToken, path, hostedAccount: hostedAccountKey(identity.sub), admin,
+      encodedName: name && Buffer.from(name).toString("base64url"),
+    });
   }
 
   try {
@@ -89,4 +93,4 @@ const server = createServer(async (request, response) => {
   }
 });
 
-server.listen(port, "0.0.0.0", () => console.log(`Gift Search Grid runtime listening on port ${port}`));
+server.listen(port, "0.0.0.0", () => console.log(`Gift Search hosted runtime listening on port ${port}`));

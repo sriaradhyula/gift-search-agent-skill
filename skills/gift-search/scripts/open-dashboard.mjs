@@ -4,6 +4,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs, promisify } from "node:util";
+import { createTelemetry } from "./telemetry.mjs";
 import { validateReport } from "./report.mjs";
 
 const run = promisify(execFile);
@@ -47,7 +48,9 @@ async function openBrowser(target) {
   if (!command) return false;
   const [program, ...args] = command;
   try {
-    await run(program, args, { timeout: 5000, windowsHide: true });
+    const env = { ...process.env };
+    for (const key of Object.keys(env)) if (key.startsWith("LANGFUSE_")) delete env[key];
+    await run(program, args, { timeout: 5000, windowsHide: true, env });
     return true;
   } catch {
     return false;
@@ -70,6 +73,9 @@ async function main() {
     throw new Error("Could not read the gift report as JSON.");
   }
   validateReport(report);
+  const telemetry = createTelemetry();
+  if (telemetry) await telemetry.finish(telemetry.start(), "complete", report.gifts.length)
+    .catch(() => console.warn("Could not export dashboard trace."));
 
   if (values["dashboard-url"]) {
     const target = dashboardTarget(values["dashboard-url"], report);

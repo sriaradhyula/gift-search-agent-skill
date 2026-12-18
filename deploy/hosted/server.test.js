@@ -11,12 +11,17 @@ import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { gzipSync } from "node:zlib";
 import { SignJWT } from "jose";
+import { createTelemetry } from "../../skills/gift-search/scripts/telemetry.mjs";
+import { startSearchTrace, traceStep } from "../../server/search-trace.js";
+import { harnessEnvironment } from "../../server/harnesses.js";
 import { createDemoRun, demoScenarios } from "../../docs/demos.js";
 import { validateReport } from "../../docs/report.js";
+import { connectRunLinks, linkedRunId } from "../../docs/run-links.js";
 import { examples, runSample } from "../../docs/sample.js";
 import { runGiftTeam } from "../../server/gift-team.js";
-import { hasListingEvidence } from "../../server/claude-acp.js";
-import { readablePage, retailerThumbnailUrl } from "../../server/retailer-evidence.js";
+import { listingKey, productKey, verifiedGifts } from "../../server/search.js";
+import { hasListingEvidence, preferIndependentStores } from "../../server/claude-acp.js";
+import { collectRetailerEvidence, diverseHits, readablePage, retailerThumbnailUrl, webSearchRequest } from "../../server/retailer-evidence.js";
 
 async function availablePort() {
   const reservation = createServer().listen(0, "127.0.0.1");
@@ -94,6 +99,83 @@ test("Sample briefs cover the suggested interests at $25 and label broader alter
   const empty = runSample({ ...narrowBrief, budget: 5 });
   assert.deepEqual(empty.gifts, []);
   assert.equal(empty.discovery, undefined);
+});
+
+test("match alternate product paths without transferring evidence between offers", () => {
+  const original = "https://www.amazon.com/example/dp/B000000001";
+  const url = "https://www.amazon.com/clp/B000000001";
+  const gift = { candidateId: 0, url, price: 9.89, stockQuote: "In stock", currency: "USD",
+    name: "Example set", merchant: "Example shop", category: "Tools", reason: "Compact", caveat: "",
+    inStock: true, shipsToRegion: true, shippingCost: null };
+  const page = { requestedUrl: url, url, text: "In stock $9.89" };
+  const brief = { currency: "USD", budget: 25 };
+  const shortlist = overrides => verifiedGifts(brief, [{ url: original }], [{ ...gift, ...overrides }]);
+  assert.notEqual(listingKey(original), listingKey(url));
+  assert.equal(productKey(original), productKey(url));
+  assert.equal(productKey(original), productKey("https://amazon.com/gp/product/B000000001?utm_source=example"));
+  assert.equal(productKey(original), productKey("https://us.amazon.com/dp/B000000001/"));
+  assert.equal(shortlist({})[0].url, url);
+  assert.ok(hasListingEvidence(gift, [page]));
+  assert.equal(hasListingEvidence(gift, [{ ...page, requestedUrl: original }]), false);
+  for (const other of [
+    url.slice(0, -1) + "2", url + "?seller=other", url + "?variant=other", url + "/other",
+    url.replace(".com", ".com.example.org"), url.replace(".com", ".ca"), url.replace(".com", ".com:8443"),
+    url.replace("www.", "other."), url.replace("/clp/", "/redirect/"), url.replace("https:", "http:"),
+  ]) {
+    assert.equal(shortlist({ url: other }).length, 0, other);
+    assert.equal(hasListingEvidence(gift, [{ ...page, url: other }]), false, other);
+  }
+  for (const overrides of [{ inStock: false }, { shipsToRegion: false }, { shippingCost: 17 }, { currency: "EUR" }]) {
+    assert.equal(shortlist(overrides).length, 0);
+  }
+});
+
+test("broaden discovery before trimming results without dropping single-store options", () => {
+  const first = { id: "scout-1-1" };
+  const second = { id: "scout-1-2" };
+  assert.equal(preferIndependentStores(first, {}), false);
+  assert.equal(preferIndependentStores(second, {}), true);
+  assert.equal(preferIndependentStores(second, { interests: "Amazon only" }), false);
+  assert.equal(preferIndependentStores(second, {}, "Limit to Amazon"), false);
+  const hits = Array.from({ length: 6 }, (_, i) => ({ link: "https://" + (i % 2 ? "us" : "www") + ".amazon.com/item-" + i }));
+  const shops = ["shop.example.org", "maker.example.com", "specialty.example.org"].map(host => ({ link: "https://" + host + "/item" }));
+  assert.deepEqual(diverseHits(hits), hits);
+  assert.equal(diverseHits([...shops, ...shops]).length, 3);
+  const mixed = diverseHits([...hits, ...shops, ...shops.map(hit => ({ link: hit.link + "-other" }))]);
+  assert.equal(mixed.length, 6);
+  assert.deepEqual(mixed.slice(0, 4), [...shops, hits[0]]);
+  assert.equal(mixed.filter(x => hits.includes(x)).length, 1);
+});
+
+test("only specialist discovery requests filter the dominant marketplace", () => {
+  const query = "tea gift site:amazon.com";
+  assert.deepEqual(webSearchRequest(query, false), { webSearchId: "web-search.v1", searchQuery: query, maxResults: 6 });
+  const request = webSearchRequest(query, true);
+  assert.equal(request.searchQuery, "tea gift");
+  assert.deepEqual(request.filters, { domainFilter: { exclude: ["amazon.com"] } });
+  assert.equal(webSearchRequest("site:www.amazon.com tea", true).searchQuery, "tea");
+  assert.equal(webSearchRequest("site:shop.example.org tea", true).searchQuery, "site:shop.example.org tea");
+  assert.equal(webSearchRequest("site:amazon.com.example.org tea", true).searchQuery, "site:amazon.com.example.org tea");
+  assert.equal(webSearchRequest("x".repeat(201), true).searchQuery.length, 200);
+});
+
+test("a readable alternate listing can qualify when the original page failed", async () => {
+  const original = "https://www.amazon.com/example/dp/B000000001";
+  const url = "https://www.amazon.com/clp/B000000001";
+  const candidate = { name: "Example", url: original, merchant: "Shop", reason: "Compact" };
+  const listing = { ...candidate, url, candidateId: 0, price: 9.89, currency: "USD", category: "Tools",
+    inStock: true, stockQuote: "In Stock", shipsToRegion: true, shippingCost: null, caveat: "" };
+  for (const success of [false, true]) {
+    const result = await runGiftTeam({ budget: 25, currency: "USD" }, {
+      plan: async () => ({ scouts: [1, 2].map(i => ({ name: "Scout " + i, persona: "Research " + i, focus: "Find items" })),
+        reviewer: { name: "Reviewer", persona: "Verifier", focus: "Check offers" } }),
+      scout: async () => ({ candidates: [candidate] }),
+      review: async () => ({ gifts: [listing], rejected: [], notes: [],
+        fetched: new Set([listingKey(success ? url : original)]) }),
+    });
+    assert.deepEqual(result.gifts.map(item => item.url), success ? [url] : []);
+    assert.equal(result.leads.length, success ? 0 : 1);
+  }
 });
 
 test("a direct retailer page must support the price and stock for the same listing", () => {
@@ -190,11 +272,11 @@ test("Refinement keeps the previous board and rechecks earlier picks against the
   assert.equal(result.leads[0].review, "The price exceeds the edited budget.");
 });
 
-async function gridRuntime(t, env = {}) {
+async function hostedRuntime(t, env = {}) {
   const port = await availablePort();
   const key = randomBytes(32).toString("hex");
   const issuer = "caipe-agentic-apps";
-  const runtime = spawn(process.execPath, ["deploy/grid/server.js"], {
+  const runtime = spawn(process.execPath, ["deploy/hosted/server.js"], {
     env: { ...process.env, PORT: String(port), AGENTIC_APP_TOKEN_SECRET: key, AGENTIC_APP_TOKEN_ISSUER: issuer, ...env },
   });
   const exited = once(runtime, "exit");
@@ -204,11 +286,11 @@ async function gridRuntime(t, env = {}) {
   });
   await Promise.race([
     once(runtime.stdout, "data"),
-    exited.then(([code]) => assert.fail(`Grid runtime exited with status ${code}`)),
+    exited.then(([code]) => assert.fail(`hosted runtime exited with status ${code}`)),
   ]);
 
-  function token({ app = "gift-search", scopes = ["gift-search:read"], expiry = "5m", subject = "fixture-user", email } = {}) {
-    return new SignJWT({ app_id: app, scp: scopes, email })
+  function token({ app = "gift-search", scopes = ["gift-search:read"], expiry = "5m", subject = "fixture-user", email, name } = {}) {
+    return new SignJWT({ app_id: app, scp: scopes, email, name })
       .setProtectedHeader({ alg: "HS256" })
       .setIssuer(issuer)
       .setAudience("agentic-app:gift-search")
@@ -225,8 +307,8 @@ async function gridRuntime(t, env = {}) {
   return { request, token };
 }
 
-test("Grid serves the deep-linked demo to authorized readers", { timeout: 10_000 }, async (t) => {
-  const { request, token } = await gridRuntime(t);
+test("Hosted serves the deep-linked demo to authorized readers", { timeout: 10_000 }, async (t) => {
+  const { request, token } = await hostedRuntime(t);
 
   assert.equal((await request("/healthz")).status, 200);
   assert.equal((await request("/?demo=chocolate")).status, 401);
@@ -240,6 +322,7 @@ test("Grid serves the deep-linked demo to authorized readers", { timeout: 10_000
   const mounted = await request("/apps/gift-search?demo=chocolate", credential);
   assert.equal(mounted.status, 200);
   const mountedHtml = await mounted.text();
+  assert.match(mountedHtml, /id="leads-summary"[\s\S]*Unverified gift ideas <span id="idea-count">/);
   assert.match(mountedHtml, /src="\/apps\/gift-search\/dashboard\.js"/);
   assert.match(mountedHtml, /src="\/apps\/gift-search\/theme\.js"/);
   const theme = await request("/apps/gift-search/theme.js", credential);
@@ -257,16 +340,17 @@ test("Grid serves the deep-linked demo to authorized readers", { timeout: 10_000
   assert.match(await architecture.text(), /Shared research memory/);
   assert.equal((await request("/apps/gift-search/site.css", credential)).status, 200);
   assert.equal((await request("/apps/gift-search/dashboard.js", credential)).status, 200);
+  assert.equal((await request("/apps/gift-search/run-links.js", credential)).status, 200);
   assert.match(await (await request("/demos.js", credential)).text(), /id: "chocolate"/);
   assert.equal((await request("/styles.css", credential, "HEAD")).status, 200);
   assert.equal((await request("/api/search", credential, "POST")).status, 405);
   assert.equal((await request("/api/runs", credential)).status, 404);
 });
 
-test("Grid streams a live run through the relay only for the paired account", { timeout: 10_000 }, async (t) => {
-  const origin = "https://grid.example.test";
+test("Hosted streams a live run through the relay only for the paired account", { timeout: 10_000 }, async (t) => {
+  const origin = "https://hosted.example.test";
   const workerToken = randomBytes(32).toString("hex");
-  const workspace = await mkdtemp(join(tmpdir(), "gift-grid-test-"));
+  const workspace = await mkdtemp(join(tmpdir(), "gift-hosted-test-"));
   t.after(() => rm(workspace, { recursive: true }));
   const tokenFile = join(workspace, "relay-token");
   await writeFile(tokenFile, workerToken, { mode: 0o600 });
@@ -274,7 +358,7 @@ test("Grid streams a live run through the relay only for the paired account", { 
   let received = 0;
   const worker = createHttpServer(async (request, response) => {
     assert.equal(request.headers.authorization, undefined);
-    assert.equal(request.headers["x-gift-grid-account"], accountKey("fixture-user"));
+    assert.equal(request.headers["x-gift-hosted-account"], accountKey("fixture-user"));
     if (request.url === "/api/config") {
       response.writeHead(200, { "Content-Type": "application/json" });
       return response.end('{"live":true}');
@@ -301,18 +385,18 @@ test("Grid streams a live run through the relay only for the paired account", { 
   t.after(() => new Promise((done) => worker.close(done)));
   const relayPort = await availablePort();
   const relayOrigin = `http://127.0.0.1:${relayPort}`;
-  const relay = spawn(process.execPath, ["deploy/grid/worker-relay.js"], {
-    env: { ...process.env, PORT: String(worker.address().port), GIFT_GRID_RELAY_PORT: String(relayPort),
-      GIFT_GRID_RELAY_TOKEN_FILE: tokenFile },
+  const relay = spawn(process.execPath, ["deploy/hosted/worker-relay.js"], {
+    env: { ...process.env, PORT: String(worker.address().port), GIFT_HOSTED_RELAY_PORT: String(relayPort),
+      GIFT_HOSTED_RELAY_TOKEN_FILE: tokenFile },
   });
   const relayExit = once(relay, "exit");
   t.after(async () => {
     relay.kill();
     await relayExit;
   });
-  const { request, token } = await gridRuntime(t, {
-    GIFT_GRID_LIVE_SUBJECT: "fixture-user", GIFT_GRID_LIVE_TOKEN: workerToken,
-    GIFT_GRID_LIVE_WORKER: relayOrigin, GIFT_GRID_BROWSER_ORIGIN: origin,
+  const { request, token } = await hostedRuntime(t, {
+    GIFT_HOSTED_LIVE_SUBJECT: "fixture-user", GIFT_HOSTED_LIVE_TOKEN: workerToken,
+    GIFT_HOSTED_LIVE_WORKER: relayOrigin, GIFT_HOSTED_BROWSER_ORIGIN: origin,
   });
   for (let attempts = 0; attempts < 30; attempts++) {
     try {
@@ -357,16 +441,18 @@ test("Grid streams a live run through the relay only for the paired account", { 
   assert.equal((await request(wipePath, ownerRun, "POST", { ...wipe, headers: {} })).status, 403);
   assert.equal((await fetch(`${relayOrigin}/api/session/wipe`, { method: "POST" })).status, 401);
   assert.equal(received, 1);
-  const wiped = await request(wipePath, ownerRun, "POST", { ...wipe, headers: { ...wipe.headers, "x-gift-grid-account": "forged" } });
+  const wiped = await request(wipePath, ownerRun, "POST", { ...wipe, headers: { ...wipe.headers, "x-gift-hosted-account": "forged" } });
   assert.equal(wiped.status, 200);
   assert.deepEqual(await wiped.json(), { wiped: true });
   assert.equal(received, 2);
 });
 
-test("Shared Grid runtime derives the worker account from the signed token", { timeout: 10_000 }, async (t) => {
+test("Shared hosted runtime derives the worker account from the signed token", { timeout: 10_000 }, async (t) => {
   const accounts = [];
+  const names = [];
   const worker = createHttpServer((request, response) => {
-    accounts.push(request.headers["x-gift-grid-account"]);
+    accounts.push(request.headers["x-gift-hosted-account"]);
+    names.push(Buffer.from(request.headers["x-gift-display-name"] ?? "", "base64url").toString());
     request.resume();
     response.writeHead(200, { "Content-Type": "application/json" });
     response.end('{"live":true}');
@@ -374,24 +460,30 @@ test("Shared Grid runtime derives the worker account from the signed token", { t
   await once(worker, "listening");
   t.after(() => worker.closeAllConnections());
   t.after(() => new Promise((done) => worker.close(done)));
-  const origin = "https://grid.example.test";
-  const { request, token } = await gridRuntime(t, {
-    GIFT_GRID_ALLOW_ALL_USERS: "1", GIFT_GRID_LIVE_SUBJECT: "fixture-user",
-    GIFT_GRID_LIVE_TOKEN: randomBytes(32).toString("hex"),
-    GIFT_GRID_LIVE_WORKER: `http://127.0.0.1:${worker.address().port}`, GIFT_GRID_BROWSER_ORIGIN: origin,
+  const origin = "https://hosted.example.test";
+  const { request, token } = await hostedRuntime(t, {
+    GIFT_HOSTED_ADMIN_EMAIL: "owner@example.test", GIFT_HOSTED_ALLOW_ALL_USERS: "1", GIFT_HOSTED_LIVE_SUBJECT: "fixture-user",
+    GIFT_HOSTED_LIVE_TOKEN: randomBytes(32).toString("hex"),
+    GIFT_HOSTED_LIVE_WORKER: `http://127.0.0.1:${worker.address().port}`, GIFT_HOSTED_BROWSER_ORIGIN: origin,
   });
   const reader = await token({ subject: "other-user" });
-  const runner = await token({ subject: "other-user", scopes: ["gift-search:live"] });
-  const post = { headers: { origin, "content-type": "application/json", "x-gift-grid-account": accountKey("fixture-user") }, body: "{}" };
+  const runner = await token({ subject: "other-user", name: "Tést User", scopes: ["gift-search:live"] });
+  const post = { headers: { origin, "x-gift-display-name": Buffer.from("Spoof").toString("base64url"), "content-type": "application/json", "x-gift-hosted-account": accountKey("fixture-user") }, body: "{}" };
   assert.deepEqual(await (await request("/api/config", reader)).json(), { live: true });
   assert.equal((await request("/api/search", undefined, "POST", post)).status, 401);
   assert.equal((await request("/api/search", reader, "POST", post)).status, 403);
   assert.equal((await request("/api/search", runner, "POST", post)).status, 200);
   assert.equal((await request("/api/runs", await token())).status, 200);
-  assert.deepEqual(accounts, [accountKey("other-user"), accountKey("other-user"), accountKey("fixture-user")]);
+  assert.deepEqual(names, ["", "Tést User", ""]);
+  for (const name of ["example@example.test", "control\ncharacter", undefined, 123]) {
+    const credential = await token({ subject: "other-user", name, scopes: ["gift-search:live"] });
+    assert.equal((await request("/api/search", credential, "POST", post)).status, 200);
+    assert.equal(names.at(-1), "");
+  }
+  assert.deepEqual(accounts.slice(0, 3), [accountKey("other-user"), accountKey("other-user"), accountKey("fixture-user")]);
 });
 
-test("Grid leaderboard authorizes the signed owner through the relay and returns counts only", { timeout: 15000 }, async (t) => {
+test("Hosted leaderboard authorizes the signed owner through the relay and returns only names and counters", { timeout: 15000 }, async (t) => {
   const root = await mkdtemp(join(tmpdir(), "gift-leaderboard-"));
   const history = join(root, "history");
   const email = "owner@example.test";
@@ -400,7 +492,7 @@ test("Grid leaderboard authorizes the signed owner through the relay and returns
   await writeFile(relayFile, relayToken, { mode: 0o600 });
   const port = await availablePort();
   const env = {
-    GIFT_GRID_LIVE_SUBJECT: "fixture-user", GIFT_GRID_ALLOW_ALL_USERS: "1",
+    GIFT_HOSTED_LIVE_SUBJECT: "fixture-user", GIFT_HOSTED_ALLOW_ALL_USERS: "1",
     GIFT_HISTORY_DIR: history, GIFT_SESSION_DIR: join(root, "sessions"), PORT: String(port),
     HOME: root, SERPAPI_API_KEY: "", SERPAPI_API_KEY_FILE: "",
     GIFT_CLAUDE_LITELLM_BASE_URL: "http://127.0.0.1:1", GIFT_CLAUDE_LITELLM_TOKEN: "test-key",
@@ -419,19 +511,31 @@ test("Grid leaderboard authorizes the signed owner through the relay and returns
     }
     await rm(root, { recursive: true, force: true });
   });
-  const engine = start(["server/index.js", "--claude-acp"], env);
+  const stub = join(root, "fake-exporter.mjs");
+  await writeFile(stub, `
+    globalThis.fetch = async (url, init) => {
+      const body = JSON.parse(init.body);
+      if (url !== "https://example.test/api/public/scores" || body.traceId !== "fixture-trace"
+          || body.id !== "fixture-vote" || body.value !== 0) throw new Error("Unexpected score");
+      return Response.json({ id: body.id });
+    };
+  `);
+  const engine = start(["--import", stub, "server/index.js", "--claude-acp"], {
+    ...env, GIFT_SEARCH_TRACING: "1", LANGFUSE_HOST: "https://example.test",
+    LANGFUSE_PUBLIC_KEY: "example-public", LANGFUSE_SECRET_KEY: "example-secret",
+  });
   await once(engine.stdout, "data");
   const relayPort = await availablePort();
   const origin = `http://127.0.0.1:${relayPort}`;
-  start(["deploy/grid/worker-relay.js"], { PORT: env.PORT, GIFT_GRID_RELAY_TOKEN_FILE: relayFile,
-    GIFT_GRID_RELAY_PORT: String(relayPort) });
+  start(["deploy/hosted/worker-relay.js"], { PORT: env.PORT, GIFT_HOSTED_RELAY_TOKEN_FILE: relayFile,
+    GIFT_HOSTED_RELAY_PORT: String(relayPort) });
   const path = "/api/admin/leaderboard";
-  const spoof = { headers: { "x-gift-grid-account": accountKey("fixture-user"), "x-gift-grid-admin": "1", "x-user-email": email } };
+  const spoof = { headers: { "x-gift-hosted-account": accountKey("fixture-user"), "x-gift-hosted-admin": "1", "x-user-email": email } };
   const options = {
-    GIFT_GRID_LIVE_SUBJECT: env.GIFT_GRID_LIVE_SUBJECT, GIFT_GRID_ALLOW_ALL_USERS: "1",
-    GIFT_GRID_LIVE_TOKEN: relayToken, GIFT_GRID_LIVE_WORKER: origin, GIFT_GRID_BROWSER_ORIGIN: "https://grid.example.test",
+    GIFT_HOSTED_LIVE_SUBJECT: env.GIFT_HOSTED_LIVE_SUBJECT, GIFT_HOSTED_ALLOW_ALL_USERS: "1",
+    GIFT_HOSTED_LIVE_TOKEN: relayToken, GIFT_HOSTED_LIVE_WORKER: origin, GIFT_HOSTED_BROWSER_ORIGIN: "https://hosted.example.test",
   };
-  const { request, token } = await gridRuntime(t, { ...options, GIFT_GRID_ADMIN_EMAIL: email });
+  const { request, token } = await hostedRuntime(t, { ...options, GIFT_HOSTED_ADMIN_EMAIL: email });
   for (let attempt = 0; ; attempt++) {
     try {
       assert.equal((await fetch(origin + path, spoof)).status, 401);
@@ -442,8 +546,8 @@ test("Grid leaderboard authorizes the signed owner through the relay and returns
     }
   }
   const direct = `http://127.0.0.1:${port}${path}`;
-  assert.equal((await fetch(direct, { headers: { "x-gift-grid-account": accountKey("fixture-user") } })).status, 403);
-  assert.equal((await fetch(direct, { headers: { ...spoof.headers, "x-gift-grid-account": accountKey("other") } })).status, 403);
+  assert.equal((await fetch(direct, { headers: { "x-gift-hosted-account": accountKey("fixture-user") } })).status, 403);
+  assert.equal((await fetch(direct, { headers: { ...spoof.headers, "x-gift-hosted-account": accountKey("other") } })).status, 403);
   assert.equal((await request(path)).status, 401);
   assert.equal((await request(path, await token({ email, expiry: 1 }))).status, 401);
   assert.equal((await request(path, await token({ email, scopes: [] }))).status, 403);
@@ -452,30 +556,69 @@ test("Grid leaderboard authorizes the signed owner through the relay and returns
     assert.equal((await request(path + "?admin=1", guest, "GET", spoof)).status, 403);
     assert.equal((await (await request("/api/config", guest, "GET", spoof)).json()).leaderboard, undefined);
   }
-  const disabled = await gridRuntime(t, { ...options, GIFT_GRID_ADMIN_EMAIL: "" });
+  const disabled = await hostedRuntime(t, { ...options, GIFT_HOSTED_ADMIN_EMAIL: "" });
   assert.equal((await disabled.request(path, await disabled.token({ email }))).status, 403);
   const owner = await token({ email: email.toUpperCase() });
   assert.equal((await (await request("/api/config", owner)).json()).leaderboard, true);
   assert.deepEqual((await (await request(path, owner)).json()).rows, []);
   const records = [
-    ["fixture-user", 1, 0], ["other", 2, 1], ["other", 3, 0], ["fixture-user", 1, 3],
+    ["fixture-user", 1, 0], ["other", 2, 1], ["other", 3, 0], ["other", 4, 0], ["fixture-user", 1, 3],
   ];
   for (const [subject, number, gifts] of records) {
-    const dir = join(history, "grid", accountKey(subject));
+    const dir = join(history, "hosted", accountKey(subject));
     await mkdir(dir, { recursive: true });
     const id = "00000000-0000-4000-8000-00000000000" + number;
     await writeFile(join(dir, id + ".json"), JSON.stringify({
-      id, version: 1, brief: { interests: "private" }, events: [], committedEvents: 0,
+      id, version: 1, brief: { interests: "private" }, committedEvents: 0, updatedAt: "version",
+      telemetry: { traceId: "fixture-trace", scoreId: "fixture-vote" },
+      status: number === 2 ? "failed" : number === 3 ? "stopped" : "complete",
+      events: number === 2 ? [
+        { kind: "scout-failure", role: "private" }, { kind: "scout-failure" },
+        { kind: "review-skipped", status: "Unavailable" }, { kind: "review-skipped", status: "No new leads" },
+        { kind: "claude-tool", tool: "AgentCore Web Search", status: "failed", detail: "private" },
+        { kind: "claude-tool", tool: "Retailer page", status: "failed", detail: "private" },
+        { kind: "claude-tool", tool: "Retailer page", status: "failed" },
+        { kind: "claude-tool", tool: "Retailer page", status: "completed" },
+      ] : [],
       report: { gifts: Array(gifts).fill({ name: "private" }), leads: [{}] },
     }));
   }
+  const runId = "00000000-0000-4000-8000-000000000001";
+  const vote = { runId, version: "version", helpful: false };
+  const rate = (credential, data, origin = options.GIFT_HOSTED_BROWSER_ORIGIN) => request("/api/feedback", credential,
+    "POST", { headers: { origin, "content-type": "application/json", ...spoof.headers }, body: JSON.stringify(data) });
+  const writer = await token({ scopes: ["gift-search:live"] });
+  const other = await token({ scopes: ["gift-search:live"], subject: "other" });
+  assert.equal((await rate(owner, vote)).status, 403);
+  assert.equal((await rate(other, vote)).status, 404);
+  assert.equal((await rate(other, { ...vote, runId: runId.slice(0, -1) + "2" })).status, 404);
+  assert.equal((await rate(writer, vote, "https://other.example.test")).status, 403);
+  assert.equal((await rate(writer, { ...vote, version: "stale" })).status, 404);
+  assert.equal((await rate(writer, { ...vote, helpful: "false" })).status, 400);
+  assert.equal((await rate(writer, { ...vote, traceId: "other" })).status, 400);
+  assert.equal((await rate(writer, { ...vote, helpful: true })).status, 503);
+  assert.deepEqual(await (await rate(writer, vote)).json(), { saved: true });
+  const otherReader = await token({ subject: "other" });
+  const denied = await request("/api/runs/" + runId, otherReader, "GET", spoof);
+  assert.equal(denied.status, 404);
+  assert.deepEqual(await denied.json(), { error: "The saved run was not found." });
+  const details = await (await request("/api/runs/" + runId, owner)).json();
+  assert.equal(details.feedbackVersion, "version");
+  assert.equal(details.telemetry, undefined);
+  const profile = join(history, "hosted", accountKey("other"), ".display-name");
+  await writeFile(profile, "Tést User", { mode: 0o600 });
   const result = await request("/apps/gift-search" + path, owner);
   assert.match(result.headers.get("cache-control"), /no-store/);
   const { asOf, ...counts } = await result.json();
   assert.ok(Number.isFinite(Date.parse(asOf)));
-  assert.deepEqual(counts, { rows: [{ searches: 2, gifts: 1 }, { searches: 1, gifts: 3 }] });
-  await rm(join(history, "grid", accountKey("other")), { recursive: true });
-  assert.deepEqual((await (await request(path, owner)).json()).rows, [{ searches: 1, gifts: 3 }]);
+  const first = { name: "Unknown user", searches: 1, gifts: 3, failed: 0, stopped: 0, empty: 0,
+    scoutFailures: 0, webFailures: 0, retailerFailures: 0, reviewFailures: 0 };
+  assert.deepEqual(counts, { rows: [
+    { name: "Tést User", searches: 3, gifts: 1, failed: 1, stopped: 1, empty: 1,
+      scoutFailures: 2, webFailures: 1, retailerFailures: 2, reviewFailures: 1 }, first,
+  ] });
+  await rm(join(history, "hosted", accountKey("other")), { recursive: true });
+  assert.deepEqual((await (await request(path, owner)).json()).rows, [first]);
 });
 
 test("Managed worker clears only its saved runs and scratch files while idle", { timeout: 10_000 }, async (t) => {
@@ -484,7 +627,7 @@ test("Managed worker clears only its saved runs and scratch files while idle", {
   const history = join(workspace, "history");
   const subject = "fixture-user";
   const accountSessions = join(sessions, accountKey(subject));
-  const accountHistory = join(history, "grid", accountKey(subject));
+  const accountHistory = join(history, "hosted", accountKey(subject));
   const release = join(workspace, "finish-chat");
   const pauseScouts = join(workspace, "pause-scouts");
   const harness = join(workspace, "fake-claude.cjs");
@@ -567,7 +710,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     const port = await availablePort();
     const worker = spawn(process.execPath, ["server/index.js", "--claude-acp"], {
       env: { ...process.env, HOME: workspace, PORT: String(port), GIFT_SESSION_DIR: sessions, GIFT_HISTORY_DIR: history,
-        GIFT_GRID_LIVE_SUBJECT: subject, GIFT_GRID_ALLOW_ALL_USERS: shared ? "1" : "0",
+        GIFT_HOSTED_LIVE_SUBJECT: subject, GIFT_HOSTED_ALLOW_ALL_USERS: shared ? "1" : "0",
         CLAUDE_ACP_EXECUTABLE: harness, FIXTURE_PAUSE: pauseScouts, FIXTURE_RELEASE: release, FIXTURE_REQUIRE_BUDGET: shared ? "1" : "",
         SERPAPI_API_KEY: "", SERPAPI_API_KEY_FILE: "",
         GIFT_AGENTCORE_WEB_SEARCH_REGION: "", GIFT_AGENTCORE_WEB_SEARCH_ENDPOINT: "",
@@ -579,15 +722,16 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     workers.push({ worker, exit });
     await Promise.race([once(worker.stdout, "data"), exit.then(([code]) => assert.fail(`Worker exited with status ${code}`))]);
     return (path, options = {}) => fetch(`http://127.0.0.1:${port}/api/${path}`, {
-      ...options, headers: { "x-gift-grid-account": accountKey(subject), ...options.headers },
+      ...options, headers: { "x-gift-hosted-account": accountKey(subject), ...options.headers },
     });
   }
 
   const post = (body) => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const request = await startWorker(subject);
   assert.equal((await (await request("config")).json()).sessionWipe, true);
+  assert.equal((await request("feedback", post({}))).status, 404);
   assert.equal((await request(`runs/${runId}`)).status, 200);
-  assert.equal((await request("runs", { headers: { "x-gift-grid-account": accountKey("other-user") } })).status, 403);
+  assert.equal((await request("runs", { headers: { "x-gift-hosted-account": accountKey("other-user") } })).status, 403);
   assert.deepEqual(await readdir(accountHistory), [`${runId}.json`]);
   await writeFile(join(accountHistory, `.${runId}.${runId}.tmp`), "partial checkpoint");
   const other = await startWorker("other-user");
@@ -602,18 +746,23 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   const shared = await startWorker(subject, true);
   const otherAccount = accountKey("other-user");
   const asOther = (path, options = {}) => shared(path, {
-    ...options, headers: { ...options.headers, "x-gift-grid-account": otherAccount },
+    ...options, headers: { ...options.headers, "x-gift-hosted-account": otherAccount },
   });
   assert.equal((await shared(`runs/${runId}`)).status, 200);
   assert.equal((await asOther(`runs/${runId}`)).status, 404);
   assert.equal((await asOther(`runs/${runId}/gifts/0/thumbnail/26ab56cd`)).status, 404);
   assert.equal((await asOther("search", post({ runId }))).status, 404);
   assert.deepEqual(await (await asOther("runs")).json(), []);
-  const search = await asOther("search", post({ ...demoScenarios.find(({ id }) => id === "chocolate").brief, harness: "claude" }));
+  const searchOptions = post({ ...demoScenarios.find(({ id }) => id === "chocolate").brief, harness: "claude" });
+  searchOptions.headers["x-gift-display-name"] = Buffer.from("Example Viewer").toString("base64url");
+  const search = await asOther("search", searchOptions);
   assert.equal(search.status, 200);
   assert.equal((await search.json()).mode, "live");
   const [otherRun] = await (await asOther("runs")).json();
   assert.equal(otherRun.status, "complete");
+  const ownerView = () => shared("admin/leaderboard", { headers: { "x-gift-hosted-admin": "1" } });
+  assert.ok((await (await ownerView()).json()).rows.some(row => row.name === "Example Viewer"));
+  assert.doesNotMatch(await (await asOther("runs/" + otherRun.id)).text(), /Example Viewer/);
   assert.equal((await shared(`runs/${otherRun.id}`)).status, 404);
 
   await t.test("each scout keeps its own session through two lookups and receives only new evidence", async () => {
@@ -693,6 +842,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   assert.equal(chat.status, 200);
   assert.equal((await shared("session/wipe", post({}))).status, 409);
   assert.deepEqual(await (await asOther("session/wipe", post({}))).json(), { wiped: true });
+  assert.deepEqual(await readdir(join(history, "hosted", otherAccount)), []);
   assert.deepEqual(await (await asOther("runs")).json(), []);
   assert.equal((await shared(`runs/${runId}`)).status, 200);
   await writeFile(release, "");
@@ -703,7 +853,170 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   assert.equal((await request(`runs/${runId}`)).status, 404);
   assert.equal((await request("search", post({ runId }))).status, 404);
   assert.deepEqual(await readdir(accountHistory), []);
-  assert.deepEqual((await readdir(history)).sort(), [".grid-history-owner", "grid", "unrelated.txt"]);
+  assert.deepEqual((await readdir(history)).sort(), [".hosted-history-owner", "hosted", "unrelated.txt"]);
   assert.deepEqual(await readdir(accountSessions), ["unrelated.txt"]);
   assert.deepEqual(await (await request("session/wipe", post({}))).json(), { wiped: true });
+});
+
+test("tracing requires opt-in and exports only counts and a stable boolean score", async () => {
+  const env = { LANGFUSE_HOST: "https://example.test", LANGFUSE_PUBLIC_KEY: "fixture", LANGFUSE_SECRET_KEY: "secret" };
+  assert.equal(createTelemetry(env), null);
+  env.GIFT_SEARCH_TRACING = "1";
+  assert.equal(createTelemetry({ ...env, LANGFUSE_HOST: "http://example.test" }), null);
+  assert.equal(createTelemetry({ ...env, LANGFUSE_SECRET_KEY: "" }), null);
+  const sent = [];
+  const telemetry = createTelemetry(env, async (url, options) => {
+    assert.equal(options.redirect, "error");
+    assert.ok(options.signal);
+    assert.doesNotMatch(options.body, /private|secret|fixture|example.test/);
+    const body = JSON.parse(options.body);
+    sent.push(body);
+    return Response.json({ id: body.id });
+  });
+  const attempt = telemetry.start();
+  await telemetry.finish(attempt, "complete", 0, [{ kind: "scout-failure", detail: "private" }]);
+  await telemetry.rate(attempt, true);
+  await telemetry.rate(attempt, false);
+  const span = sent[0].resourceSpans[0].scopeSpans[0].spans[0];
+  assert.equal(span.traceId, sent[1].traceId);
+  assert.equal(sent[1].id, sent[2].id);
+  assert.deepEqual(sent.slice(1).map(s => s.value), [1, 0]);
+  assert.notEqual(telemetry.start().traceId, attempt.traceId);
+  assert.ok(!Object.keys(harnessEnvironment("claude")).some(key => key.startsWith("LANGFUSE_")));
+});
+
+test("detailed traces preserve parallel role ownership, evidence failures, decisions and run correlation", async () => {
+  const env = { GIFT_SEARCH_TRACING: "1", GIFT_SEARCH_TRACE_DETAILS: "1", LANGFUSE_HOST: "https://example.test",
+    LANGFUSE_PUBLIC_KEY: "public", LANGFUSE_SECRET_KEY: "private" };
+  const sent = [];
+  const telemetry = createTelemetry(env, async (_url, init) => {
+    sent.push(...JSON.parse(init.body).resourceSpans[0].scopeSpans[0].spans);
+    return Response.json({});
+  });
+  const attempt = telemetry.start();
+  const brief = { recipient: "Friend", interests: "coffee", budget: 20, currency: "USD", region: "US" };
+  const trace = startSearchTrace(attempt, "example-run", { brief, previousTraceId: "earlier", email: "owner@example.test" });
+  const team = await trace.run(() => runGiftTeam(brief, {
+    plan: async () => { throw new Error("provider payload should never escape"); },
+    scout: async role => {
+      await traceStep("Model", "generation", role.id, async () => {
+        await delay(role.id.endsWith("1") ? 10 : 1);
+        return { apiKey: "secret-value", text: "Bearer secret-value" };
+      });
+      await collectRetailerEvidence(["http://example.test/path?token=secret-value"], {
+        brief, signal: new AbortController().signal, activity: () => {},
+      });
+      return { candidates: [{ name: role.name, reason: "Example", url: "https://example.com/" + role.id }] };
+    },
+    review: async (_role, _brief, candidates) => ({
+      gifts: [], notes: [], rejected: candidates.map(c => ({ candidateId: c.candidateId, reason: "Unconfirmed stock" })),
+    }),
+  }));
+  const nodes = trace.finish("complete", team);
+  await telemetry.finish(attempt, "complete", 0, [], nodes);
+  assert.ok(sent.every(s => s.traceId === attempt.traceId && s.endTimeUnixNano >= s.startTimeUnixNano));
+  const attr = (s, key) => s.attributes.find(x => x.key === "langfuse." + key)?.value.stringValue;
+  assert.ok(sent.every(s => attr(s, "session.id") === "example-run"));
+  assert.match(attr(sent[0], "observation.input"), /coffee/);
+  assert.match(attr(sent[0], "observation.output"), /Unconfirmed stock/);
+  assert.doesNotMatch(JSON.stringify(sent), /owner@example|secret-value|provider payload/);
+  const scouts = sent.filter(s => s.name.startsWith("Scout ·"));
+  assert.equal(scouts.length, 2);
+  for (const scout of scouts) {
+    const children = sent.filter(s => s.parentSpanId === scout.spanId);
+    assert.equal(children.find(s => s.name === "Model").parentSpanId, scout.spanId);
+    assert.equal(attr(children.find(s => s.name.startsWith("Retailer ·")), "observation.status_message"), "Invalid or disallowed retailer URL");
+  }
+  assert.equal(sent.filter(s => s.name.startsWith("Rejected ·")).length, 2);
+  assert.equal(sent.find(s => s.name === "Team planner").status.code, 2);
+  assert.equal(attr(sent[0], "observation.level"), "WARNING");
+});
+
+test("stops and model failures retain distinct trace statuses", async () => {
+  for (const [status, level] of [["stopped", "WARNING"], ["failed", "ERROR"]]) {
+    const trace = startSearchTrace({ traceId: "1".repeat(32), start: Date.now() }, "run", {});
+    const error = new Error("budget exceeded");
+    await assert.rejects(trace.run(() => traceStep("agent", "agent", {}, () => { throw error; })));
+    const [root, child] = trace.finish(status, { gifts: [] }, error);
+    assert.ok(root.attributes.some(a => a.key === "langfuse.observation.level" && a.value.stringValue === level));
+    assert.equal(child.status.message, "Model budget exceeded");
+  }
+});
+
+test("saved links accept one run identifier and reject malformed or ambiguous links", () => {
+  const id = "00000000-0000-4000-8000-000000000001";
+  const read = query => linkedRunId(new URL("https://example.test/app" + query));
+  assert.equal(read("?demo=coffee"), null);
+  assert.equal(read("?source=test&runId=" + id), id);
+  for (const query of ["?runId=", "?runId=../other", "?runId=" + id + "&runId=" + id]) {
+    assert.equal(read(query), "");
+  }
+});
+
+test("embedded run navigation preserves unrelated parameters, ignores spoofed messages and restores history", () => {
+  const id = "00000000-0000-4000-8000-000000000001";
+  const sent = [], restored = [];
+  const mount = "/apps/gift-search", origin = "https://example.test";
+  const parent = { postMessage: (data, target) => { assert.equal(target, origin); sent.push(data); } };
+  let receive, reloads = 0;
+  const page = {
+    parent, location: { origin, href: origin + mount + "?source=test&demo=sample", reload: () => reloads++ },
+    history: { replaceState: (_, __, href) => restored.push(href) },
+    addEventListener: (type, handler) => { assert.equal(type, "message"); receive = handler; },
+  };
+  const links = connectRunLinks(page, mount);
+  assert.equal(links.initial, null);
+  assert.equal(sent[0].type, "caipe.agenticApp.bridge.connect.v1");
+  links.select(id);
+  links.select(id);
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].href, mount + "?source=test&runId=" + id);
+  assert.equal(sent[1].history, "push");
+  const data = { ...sent[1], type: "caipe.agenticApp.navigation.v1" };
+  receive({ source: parent, origin, data });
+  const back = { ...data, href: mount + "?source=test" };
+  receive({ source: {}, origin, data: back });
+  receive({ source: parent, origin: "https://other.example.test", data: back });
+  for (const href of ["/another-app", "//other.example.test" + mount, "javascript:alert(1)"]) {
+    receive({ source: parent, origin, data: { ...back, href } });
+  }
+  assert.equal(reloads, 0);
+  receive({ source: parent, origin, data: back });
+  assert.deepEqual(restored, [origin + back.href]);
+  assert.equal(reloads, 1);
+  receive({ source: parent, origin, data });
+  assert.equal(reloads, 2);
+  links.select(null, { replace: true });
+  assert.equal(sent.at(-1).href, back.href);
+  assert.equal(sent.at(-1).history, "replace");
+});
+
+test("automatic restore respects bookmarks, fresh searches, demos and imported reports", () => {
+  const id = "00000000-0000-4000-8000-000000000001";
+  const app = "https://example.test/apps/gift-search";
+  function open(query) {
+    const routes = [];
+    const page = {
+      location: new URL(app + query), addEventListener() {},
+      history: {
+        pushState: (_, __, href) => routes.push(["push", href]),
+        replaceState: (_, __, href) => routes.push(["replace", href]),
+      },
+    };
+    page.parent = page;
+    return { links: connectRunLinks(page, "/apps/gift-search"), routes };
+  }
+  const { links, routes } = open("?source=test");
+  assert.equal(links.restoreLatest, true);
+  links.select(id, { replace: true });
+  links.select(null, { fresh: true });
+  links.select(id);
+  assert.deepEqual(routes, [
+    ["replace", app + "?source=test&runId=" + id],
+    ["push", app + "?source=test&new=1"],
+    ["push", app + "?source=test&runId=" + id],
+  ]);
+  for (const query of ["?new=1", "?demo=sample", "#report=sample", "?runId=invalid", "?runId=" + id]) {
+    assert.equal(open(query).links.restoreLatest, false, query);
+  }
 });

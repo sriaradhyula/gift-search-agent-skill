@@ -2,14 +2,16 @@ import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { spawn } from "node:child_process";
 import { giftThumbnailKey, validBrief } from "../skills/gift-search/scripts/report.mjs";
+import { createTelemetry } from "../skills/gift-search/scripts/telemetry.mjs";
 import { readSerpApiKey } from "../skills/gift-search/scripts/shopping.mjs";
 import { chatWithHarness, managedSessionFiles, searchWithHarness, wipeWorkspaces } from "./claude-acp.js";
 import { readDashboardAsset } from "./dashboard-assets.js";
 import { MAX_RESEARCH_TURNS } from "./gift-team.js";
-import { allGridUsers, gridAccountPattern, gridStorageKey } from "./grid-session.js";
+import { accountHeader, adminHeader, allHostedUsers, hostedAccountPattern, hostedStorageKey } from "./hosted-session.js";
 import { availableHarnesses, harnessCommand, harnesses } from "./harnesses.js";
 import { fetchRetailerThumbnail } from "./retailer-evidence.js";
-import { gridLeaderboard, listRuns, loadRun, newRun, prepareGridHistory, runSummary, saveRun, wipeRuns } from "./run-history.js";
+import { hostedLeaderboard, listRuns, loadRun, newRun, prepareHostedHistory, runSummary, saveDisplayName, saveRun, wipeRuns } from "./run-history.js";
+import { startSearchTrace } from "./search-trace.js";
 import { liveReport, searchGifts } from "./search.js";
 
 const port = Number(process.env.PORT || 8000);
@@ -19,16 +21,17 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 const demoOnly = process.argv.includes("--demo");
 const apiKey = demoOnly ? undefined : process.env.OPENAI_API_KEY?.trim();
 const useHarnesses = !demoOnly && process.argv.includes("--claude-acp");
+const telemetry = useHarnesses && createTelemetry();
 const liveEnabled = useHarnesses || Boolean(apiKey);
-const sessionWipe = useHarnesses && Boolean(gridStorageKey);
-if (allGridUsers && !sessionWipe) {
-  throw new Error("Shared Grid live search requires the managed Claude worker and the legacy Grid account.");
+const sessionWipe = useHarnesses && Boolean(hostedStorageKey);
+if (allHostedUsers && !sessionWipe) {
+  throw new Error("Shared hosted live search requires the managed Claude worker and the legacy account.");
 }
 if (sessionWipe) {
   if (!managedSessionFiles || !process.env.GIFT_HISTORY_DIR?.trim()) {
-    throw new Error("Set dedicated history and session directories for the paired Grid account.");
+    throw new Error("Set dedicated history and session directories for the paired account.");
   }
-  await prepareGridHistory();
+  await prepareHostedHistory();
 }
 const serpApiKey = liveEnabled ? await readSerpApiKey().catch((error) => {
   console.warn(error.message);
@@ -38,10 +41,10 @@ const model = process.env.OPENAI_GIFT_MODEL || "gpt-5-mini";
 const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
 let searching = false;
 const activeSessions = new Map();
-let activeGridChats = 0;
+let activeHostedChats = 0;
 
 function supportsHarness(harness) {
-  return typeof harness === "string" && Object.hasOwn(harnesses, harness) && (!allGridUsers || harness === "claude");
+  return typeof harness === "string" && Object.hasOwn(harnesses, harness) && (!allHostedUsers || harness === "claude");
 }
 
 function sendJson(response, status, body) {
@@ -125,13 +128,15 @@ async function handleSearch(request, response, session) {
     active.controller.abort();
     return sendJson(response, 202, { stopping: true });
   }
-  if (searching) return sendJson(response, 409, { error: allGridUsers
-    ? "The Grid search worker is busy. Try again in a moment."
+  if (searching) return sendJson(response, 409, { error: allHostedUsers
+    ? "The search worker is busy. Try again in a moment."
     : "Wait for the current research run to finish." });
   const { account } = session;
   const stream = useHarnesses && request.headers.accept === "application/x-ndjson";
   let sendEvent;
   let record;
+  let initialEventCount = 0;
+  let trace, failure;
   let pendingEvents = [];
   const controller = new AbortController();
   searching = true;
@@ -182,8 +187,22 @@ async function handleSearch(request, response, session) {
       record.status = "running";
       // Keep the completed turns and replace any partial attempt at the next turn.
       record.events = record.events.slice(0, record.committedEvents);
+      initialEventCount = record.events.length;
+      if (telemetry) {
+        const previousTraceId = record.telemetry?.traceId;
+        record.telemetry = telemetry.start();
+        if (telemetry.details) trace = startSearchTrace(record.telemetry, record.id, {
+          brief, focus, harness, researchTurns, previousTraceId, completedTurns: record.completedTurns,
+          action: refining ? "refine" : prior ? "continue" : "search",
+        });
+      } else delete record.telemetry;
       session.activeSearch = { id: record.id, attemptId: randomUUID(), controller };
       await saveRun(record, account);
+      const encoded = request.headers["x-gift-display-name"];
+      if (account && encoded && /^[A-Za-z0-9_-]{1,536}$/.test(encoded)) {
+        await saveDisplayName(account, Buffer.from(encoded, "base64url").toString("utf8"))
+          .catch(() => console.warn("Could not save the display name."));
+      }
     }
     if (stream && !response.destroyed) sendEvent = startStream(response);
     if (record) sendEvent?.({
@@ -195,23 +214,23 @@ async function handleSearch(request, response, session) {
       if (record) pendingEvents.push(structuredClone(event));
       sendEvent?.(event);
     };
-    const report = record
-      ? await searchWithHarness(brief, {
-        harness, account, serpApiKey, signal, researchTurns, onEvent, resume: record.checkpoint, focus,
-        recheckGifts: refining ? record.report.gifts : undefined,
-        checkedOn: !refining && record.report.gifts.length ? record.report.checkedOn : undefined,
-        async onCheckpoint(checkpoint, report) {
-          record.checkpoint = checkpoint;
-          record.completedTurns = checkpoint.completedTurns;
-          record.brief = brief;
-          if (focus) record.refinementFocus = focus;
-          record.report = report;
-          record.events.push(...pendingEvents);
-          record.committedEvents = record.events.length;
-          pendingEvents = [];
-          await saveRun(record, account);
-        },
-      })
+    const research = () => searchWithHarness(brief, {
+      harness, account, serpApiKey, signal, researchTurns, onEvent, resume: record.checkpoint, focus,
+      recheckGifts: refining ? record.report.gifts : undefined,
+      checkedOn: !refining && record.report.gifts.length ? record.report.checkedOn : undefined,
+      async onCheckpoint(checkpoint, report) {
+        record.checkpoint = checkpoint;
+        record.completedTurns = checkpoint.completedTurns;
+        record.brief = brief;
+        if (focus) record.refinementFocus = focus;
+        record.report = report;
+        record.events.push(...pendingEvents);
+        record.committedEvents = record.events.length;
+        pendingEvents = [];
+        await saveRun(record, account);
+      },
+    });
+    const report = record ? await (trace ? trace.run(research) : research())
       : await searchGifts(brief, { apiKey, serpApiKey, model, signal });
     signal.throwIfAborted();
     if (record) {
@@ -224,10 +243,11 @@ async function handleSearch(request, response, session) {
     }
     if (response.destroyed) return;
     if (stream) {
-      sendEvent({ kind: "report", report, ...(record && { id: record.id }) });
+      sendEvent({ kind: "report", report, ...(record && { id: record.id, ...feedbackInfo(record) }) });
       response.end();
     } else sendJson(response, 200, report);
   } catch (error) {
+    failure = error;
     if (record) {
       if (session.activeSearch) session.activeSearch.controller = null;
       record.status = controller.signal.aborted ? "stopped" : "failed";
@@ -248,6 +268,11 @@ async function handleSearch(request, response, session) {
       sendJson(response, 502, { error: `Live search could not finish.${diagnostic} Check the API key and model, then try again.` });
     }
   } finally {
+    if (telemetry && record?.telemetry && record.status !== "running") {
+      void Promise.resolve().then(() => telemetry.finish(record.telemetry, record.status, record.report.gifts.length,
+        record.events.slice(initialEventCount), trace?.finish(record.status, record.report, failure)))
+        .catch(() => console.warn("Could not export search trace."));
+    }
     searching = false;
     session.activeSearch = null;
   }
@@ -318,7 +343,7 @@ async function handleHistory(request, response, id, { account, activeSearch }) {
     const record = await loadRun(id, account);
     if (!record) return sendJson(response, 404, { error: "The saved run was not found." });
     return sendJson(response, 200, {
-      ...runSummary(record, activeRunId), report: record.report, events: record.events, committedEvents: record.committedEvents,
+      ...runSummary(record, activeRunId), ...feedbackInfo(record), report: record.report, events: record.events, committedEvents: record.committedEvents,
       ...(record.status === "running" && id === activeRunId && { attemptId: activeSearch.attemptId }),
       ...(record.refinementFocus && { refinementFocus: record.refinementFocus }),
     });
@@ -346,23 +371,47 @@ async function handleWipe(request, response, session) {
   }
 }
 
+function feedbackInfo(record) {
+  return telemetry && record.status === "complete" && record.telemetry ? { feedbackVersion: record.updatedAt } : {};
+}
+
+async function handleFeedback(request, response, account) {
+  if (!telemetry) return sendJson(response, 404, { error: "Feedback is disabled." });
+  if (request.method !== "POST") return sendJson(response, 405, { error: "Use POST." });
+  if (!localJson(request)) return sendJson(response, 403, { error: "Use the dashboard." });
+  const data = await readJson(request, 512).catch(() => null);
+  if (typeof data?.helpful !== "boolean" || typeof data.version !== "string" || typeof data.runId !== "string"
+      || Object.keys(data).length !== 3) return sendJson(response, 400, { error: "Invalid feedback." });
+  try {
+    const record = await loadRun(data.runId, account);
+    if (!record || !record.telemetry || record.status !== "complete" || record.updatedAt !== data.version) {
+      return sendJson(response, 404, { error: "Load the latest completed run." });
+    }
+    await telemetry.rate(record.telemetry, data.helpful);
+    return sendJson(response, 200, { saved: true });
+  } catch {
+    return sendJson(response, 503, { error: "Feedback unavailable. Try again." });
+  }
+}
+
 async function handleSession(request, response, path, account) {
   const session = activeSessions.get(account) ?? { account, activeSearch: null, wiping: false, requests: 0 };
   activeSessions.set(account, session);
   try {
     if (path === "/api/session/wipe") return await handleWipe(request, response, session);
     if (session.wiping) return sendJson(response, 409, { error: "The session is being wiped. Try again in a moment." });
-    const chat = allGridUsers && (path === "/api/chat" || path === "/api/claude/chat");
-    if (chat && activeGridChats >= 2) return sendJson(response, 409, { error: "Grid chat is busy. Try again in a moment." });
-    if (chat) activeGridChats++;
+    const chat = allHostedUsers && (path === "/api/chat" || path === "/api/claude/chat");
+    if (chat && activeHostedChats >= 2) return sendJson(response, 409, { error: "Chat is busy. Try again in a moment." });
+    if (chat) activeHostedChats++;
     session.requests++;
     try {
+      if (path === "/api/feedback") return await handleFeedback(request, response, account);
       if (path === "/api/search") return await handleSearch(request, response, session);
       if (path === "/api/chat" || path === "/api/claude/chat") return await handleChat(request, response, account);
       return await handleHistory(request, response, path.slice("/api/runs/".length), session);
     } finally {
       session.requests--;
-      if (chat) activeGridChats--;
+      if (chat) activeHostedChats--;
     }
   } finally {
     if (!session.requests && !session.wiping) activeSessions.delete(account);
@@ -373,23 +422,23 @@ const server = createServer(async (request, response) => {
   if (!hosts.has(request.headers.host)) return sendJson(response, 403, { error: "Use the loopback dashboard address." });
 
   const path = request.url.split("?")[0];
-  const account = sessionWipe ? request.headers["x-gift-grid-account"] : null;
+  const account = sessionWipe ? request.headers[accountHeader] : null;
   if (sessionWipe && path.startsWith("/api/") && (path !== "/api/config" || account !== undefined)
-      && (!gridAccountPattern.test(account ?? "") || (!allGridUsers && account !== gridStorageKey))) {
-    return sendJson(response, 403, { error: "Open Gift Search from an authorized Grid account." });
+      && (!hostedAccountPattern.test(account ?? "") || (!allHostedUsers && account !== hostedStorageKey))) {
+    return sendJson(response, 403, { error: "Open Gift Search from an authorized account." });
   }
-  const admin = sessionWipe && account === gridStorageKey && request.headers["x-gift-grid-admin"] === "1";
+  const admin = sessionWipe && account === hostedStorageKey && request.headers[adminHeader] === "1";
   if (path === "/api/admin/leaderboard") {
     if (!admin || request.method !== "GET") return sendJson(response, 403, { error: "Access denied." });
     try {
-      return sendJson(response, 200, await gridLeaderboard());
+      return sendJson(response, 200, await hostedLeaderboard());
     } catch {
       return sendJson(response, 503, { error: "Usage data is unavailable." });
     }
   }
   const historyRoute = path === "/api/runs" || path.startsWith("/api/runs/");
   const chatRoute = path === "/api/chat" || path === "/api/claude/chat";
-  if (path === "/api/search" || path === "/api/session/wipe" || chatRoute || historyRoute) {
+  if (path === "/api/search" || path === "/api/feedback" || path === "/api/session/wipe" || chatRoute || historyRoute) {
     return handleSession(request, response, path, account);
   }
   if (path === "/api/config" && request.method === "GET") {
@@ -429,7 +478,9 @@ server.listen(port, "127.0.0.1", () => {
     : process.platform === "linux" && process.env.WSL_DISTRO_NAME ? "wslview"
     : process.platform === "linux" && (process.env.DISPLAY || process.env.WAYLAND_DISPLAY) ? "xdg-open" : null;
   if (!browser) return;
-  const open = spawn(browser, [url], { stdio: "ignore", detached: true });
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) if (key.startsWith("LANGFUSE_")) delete env[key];
+  const open = spawn(browser, [url], { stdio: "ignore", detached: true, env });
   const manual = () => console.log(`Open ${url} in your browser.`);
   open.once("error", manual);
   open.once("exit", (code) => { if (code) manual(); });
