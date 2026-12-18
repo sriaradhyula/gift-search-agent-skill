@@ -4,6 +4,7 @@ import { get } from "node:https";
 import { isIP } from "node:net";
 import { gunzipSync } from "node:zlib";
 import { productUrl } from "../skills/gift-search/scripts/report.mjs";
+import { listingKey, retailerKey } from "./search.js";
 import { searchCountry } from "../skills/gift-search/scripts/shopping.mjs";
 
 const agentCoreEndpoint = process.env.GIFT_AGENTCORE_WEB_SEARCH_ENDPOINT?.trim();
@@ -215,7 +216,24 @@ export async function fetchRetailerThumbnail(product, signal) {
   return body && imageSignatureMatches(type, body) ? { type, body } : null;
 }
 
-async function searchWeb(query, brief, key, signal) {
+// Rank a wider pool locally on discovery calls only. Keep all six slots
+// available for a lone store and never apply this to exact product evidence.
+export function diverseHits(hits) {
+  const counts = new Map();
+  const seen = new Set();
+  return hits.flatMap(hit => {
+    const key = listingKey(hit.link);
+    if (!key || seen.has(key)) return [];
+    seen.add(key);
+    const store = retailerKey(hit.link);
+    const rank = counts.get(store) ?? 0;
+    counts.set(store, rank + 1);
+    return [{ hit, rank, marketplace: store === "amazon.com" }];
+  }).sort((a, b) => a.rank - b.rank || Number(a.marketplace) - Number(b.marketplace))
+    .slice(0, 6).map(({ hit }) => hit);
+}
+
+async function searchWeb(query, brief, key, signal, independent) {
   if (usesAgentCoreSearch) {
     try {
       const { BedrockAgentCoreClient, InvokeWebSearchCommand } = await import("@aws-sdk/client-bedrock-agentcore");
@@ -223,7 +241,7 @@ async function searchWeb(query, brief, key, signal) {
         region: agentCoreRegion, endpoint: agentCoreEndpoint, maxAttempts: 2,
       });
       const command = new InvokeWebSearchCommand({
-        webSearchId: "web-search.v1", searchQuery: [...query].slice(0, 200).join(""), maxResults: 6,
+        webSearchId: "web-search.v1", searchQuery: [...query].slice(0, 200).join(""), maxResults: independent ? 12 : 6,
       });
       let attempt = 0;
       // Wrap the transport inside the SDK retry loop. Never record signed HTTP headers or request bodies.
@@ -235,12 +253,10 @@ async function searchWeb(query, brief, key, signal) {
         abortSignal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
       });
       traceInfo({ attempts: $metadata?.attempts, httpStatus: $metadata?.httpStatusCode });
-      return {
-        query,
-        results: results.filter(({ url }) => retailerUrl(url)).map(({ title, url, text }) => ({
-          title: title ?? new URL(url).hostname, link: url, snippet: text.slice(0, 300),
-        })),
-      };
+      const hits = results.filter(({ url }) => retailerUrl(url)).map(({ title, url, text }) => ({
+        title: title ?? new URL(url).hostname, link: url, snippet: text.slice(0, 300),
+      }));
+      return { query, results: independent ? diverseHits(hits) : hits };
     } catch (error) {
       traceInfo({ attempts: error?.$metadata?.attempts, httpStatus: error?.$metadata?.httpStatusCode });
       traceFailure(failureReason(error));
@@ -269,7 +285,7 @@ async function searchWeb(query, brief, key, signal) {
   return { query, error: "Google web search was unavailable." };
 }
 
-export async function collectRetailerEvidence(lookups, { brief, key, signal, activity }) {
+export async function collectRetailerEvidence(lookups, { brief, key, signal, activity, independent = false }) {
   const requests = [...new Set(lookups.filter((item) => typeof item === "string").map((item) => item.trim()).filter(Boolean))];
   return Promise.all(requests.map(async (input) => {
     const url = retailerUrl(input);
@@ -279,7 +295,9 @@ export async function collectRetailerEvidence(lookups, { brief, key, signal, act
     activity({ kind: "claude-tool", tool, detail: detail.slice(0, 200), status: "pending" });
     const label = isPage ? `Retailer · ${url?.hostname ?? "invalid URL"}` : usesAgentCoreSearch ? "Bedrock · AgentCore Web Search" : tool;
     const evidence = await traceStep(label, "tool", isPage ? { url: input } : { query: input }, async () => {
-      const result = isPage ? await fetchRetailer(input, signal) : await searchWeb(input.slice(0, 220), brief, key, signal);
+      const result = isPage
+        ? await fetchRetailer(input, signal)
+        : await searchWeb(input.slice(0, 220), brief, key, signal, independent && !/\bsite:/i.test(input));
       if (result.error && !isPage && !usesAgentCoreSearch) traceFailure(result.error);
       return result;
     });

@@ -20,8 +20,8 @@ import { connectRunLinks, linkedRunId } from "../../docs/run-links.js";
 import { examples, runSample } from "../../docs/sample.js";
 import { runGiftTeam } from "../../server/gift-team.js";
 import { listingKey, productKey, verifiedGifts } from "../../server/search.js";
-import { diversifyResults, hasListingEvidence } from "../../server/claude-acp.js";
-import { collectRetailerEvidence, readablePage, retailerThumbnailUrl } from "../../server/retailer-evidence.js";
+import { hasListingEvidence, preferIndependentStores } from "../../server/claude-acp.js";
+import { collectRetailerEvidence, diverseHits, readablePage, retailerThumbnailUrl } from "../../server/retailer-evidence.js";
 
 async function availablePort() {
   const reservation = createServer().listen(0, "127.0.0.1");
@@ -130,34 +130,39 @@ test("match alternate product paths without transferring evidence between offers
   }
 });
 
-test("surface independent search hits before repeats, preserving every source", () => {
-  const hits = [{ link: "https://www.amazon.com/dp/B000000001" }, { link: "https://us.amazon.com/dp/B000000002" },
-    { link: "https://shop.example.org/one" }, { link: "https://shop.example.org/two" }, { url: "https://maker.example.com/item" }];
-  assert.deepEqual(diversifyResults(hits), [hits[0], hits[2], hits[4], hits[1], hits[3]]);
+test("broaden discovery before trimming results without dropping single-store options", () => {
+  const first = { id: "scout-1-1" };
+  const second = { id: "scout-1-2" };
+  assert.equal(preferIndependentStores(first, {}), false);
+  assert.equal(preferIndependentStores(second, {}), true);
+  assert.equal(preferIndependentStores(second, { interests: "Amazon only" }), false);
+  assert.equal(preferIndependentStores(second, {}, "Limit to Amazon"), false);
+  const hits = Array.from({ length: 6 }, (_, i) => ({ link: "https://" + (i % 2 ? "us" : "www") + ".amazon.com/item-" + i }));
+  const shops = ["shop.example.org", "maker.example.com", "specialty.example.org"].map(host => ({ link: "https://" + host + "/item" }));
+  assert.deepEqual(diverseHits(hits), hits);
+  assert.equal(diverseHits([...shops, ...shops]).length, 3);
+  const mixed = diverseHits([...hits, ...shops, ...shops.map(hit => ({ link: hit.link + "-other" }))]);
+  assert.equal(mixed.length, 6);
+  assert.deepEqual(mixed.slice(0, 4), [...shops, hits[0]]);
+  assert.equal(mixed.filter(x => hits.includes(x)).length, 1);
 });
 
-test("prefer alternate stores within six reviews and preserve single-store searches", async () => {
-  for (const single of [false, true]) {
-    const events = [];
-    const result = await runGiftTeam({ currency: "USD", budget: 25 }, {
-      plan: async () => ({
-        scouts: [1, 2, 3].map(i => ({ name: "Scout " + i, persona: "Research " + i, focus: "Find items" })),
-        reviewer: { name: "Reviewer", persona: "Verifier", focus: "Review" },
-      }),
-      scout: async role => ({ candidates: [1, 2, 3].map(i => ({
-        name: role.id + i, reason: "Fits", merchant: "Example",
-        url: "https://" + (single || i < 3 ? "shop" : role.id) + ".example.org/" + role.id + i,
-      })) }),
-      review: async (_role, _brief, candidates) => {
-        assert.equal(candidates.length, 6);
-        const domains = candidates.map(c => new URL(c.url).hostname);
-        assert.equal(new Set(domains).size, single ? 1 : 4);
-        return { gifts: [], rejected: [], notes: [], fetched: new Set() };
-      },
-      onEvent: event => events.push(event),
+test("a readable alternate listing can qualify when the original page failed", async () => {
+  const original = "https://www.amazon.com/example/dp/B000000001";
+  const url = "https://www.amazon.com/clp/B000000001";
+  const candidate = { name: "Example", url: original, merchant: "Shop", reason: "Compact" };
+  const listing = { ...candidate, url, candidateId: 0, price: 9.89, currency: "USD", category: "Tools",
+    inStock: true, stockQuote: "In Stock", shipsToRegion: true, shippingCost: null, caveat: "" };
+  for (const success of [false, true]) {
+    const result = await runGiftTeam({ budget: 25, currency: "USD" }, {
+      plan: async () => ({ scouts: [1, 2].map(i => ({ name: "Scout " + i, persona: "Research " + i, focus: "Find items" })),
+        reviewer: { name: "Reviewer", persona: "Verifier", focus: "Check offers" } }),
+      scout: async () => ({ candidates: [candidate] }),
+      review: async () => ({ gifts: [listing], rejected: [], notes: [],
+        fetched: new Set([listingKey(success ? url : original)]) }),
     });
-    assert.equal(result.leads.length, 6);
-    assert.deepEqual(events.filter(e => e.kind === "scout-handoff").map(e => e.candidates.length), [2, 2, 2]);
+    assert.deepEqual(result.gifts.map(item => item.url), success ? [url] : []);
+    assert.equal(result.leads.length, success ? 0 : 1);
   }
 });
 

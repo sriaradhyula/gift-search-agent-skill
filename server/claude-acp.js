@@ -9,7 +9,7 @@ import { productUrl } from "../skills/gift-search/scripts/report.mjs";
 import { discoverShopping } from "../skills/gift-search/scripts/shopping.mjs";
 import { runGiftTeam } from "./gift-team.js";
 import { allHostedUsers, hostedStorageKey } from "./hosted-session.js";
-import { listingKey, liveReport, productKey, retailerKey } from "./search.js";
+import { listingKey, liveReport, productKey } from "./search.js";
 import { claudeUsesLiteLLM, harnessCommand, harnessEnvironment, harnesses } from "./harnesses.js";
 import { collectRetailerEvidence, usesAgentCoreSearch } from "./retailer-evidence.js";
 
@@ -293,22 +293,12 @@ function receiveMemory(writeHighlight) {
   };
 }
 
-const sources = [
-  "Search manufacturers’ own shops first. Include the maker and official store in queries.",
-  "Search independent specialty stores first. Include the product category and delivery country in queries.",
-  "Search established local or national retailers first. Prefer stores with clear delivery policies.",
-];
-
-// Surface different stores before repeated hits, without hiding a requested
-// retailer or fetching any more pages. Keep the provider order within ties.
-export function diversifyResults(results) {
-  const counts = new Map();
-  return results.map(result => {
-    const store = retailerKey(result.link ?? result.url);
-    const rank = counts.get(store) ?? 0;
-    counts.set(store, rank + 1);
-    return { result, rank };
-  }).sort((a, b) => a.rank - b.rank).map(({ result }) => result);
+// Keep one scout unrestricted. Other scouts look beyond the marketplace
+// that dominated discovery, unless the brief explicitly calls for it.
+export function preferIndependentStores({ id }, brief, focus) {
+  return !id.endsWith("-1") && !/\b(?:amazon|asin|amzn)\b/i.test(
+    [brief.interests, brief.recipient, brief.occasion, brief.exclude, focus].join(" "),
+  );
 }
 
 const sharedLookupInstructions = [
@@ -321,9 +311,9 @@ async function researchRole(harness, { skill, job, instructions, data, required,
   const evidence = [];
   const fetched = new Set();
   async function lookUp(items) {
-    const results = await collectRetailerEvidence(items, { brief: data.brief, key, signal, activity });
-    evidence.push(...results.map(result => required.includes("candidates") && Array.isArray(result.results)
-      ? { ...result, results: diversifyResults(result.results) } : result));
+    const independent = required.includes("candidates") && preferIndependentStores(data.assignment, data.brief, data.focus);
+    const results = await collectRetailerEvidence(items, { brief: data.brief, key, signal, activity, independent });
+    evidence.push(...results);
     for (const match of results) {
       if (match.url && match.requestedUrl) fetched.add(listingKey(match.requestedUrl));
     }
@@ -427,9 +417,10 @@ export async function searchWithHarness(brief, {
           "Treat the current brief and its approved follow-up focus as the search scope.",
           "If no interests are given, use the recipient, occasion, and budget to find broadly suitable gifts.",
           "Read the shared board. Use earlier leads, verification decisions, and open questions to choose a fresh search angle. Avoid leads already posted.",
-          sources[Number(role.id.split("-").at(-1)) - 1],
-          "Respect explicit store restrictions first. Otherwise seek two different stores. If a marketplace dominates, use a remaining lookup for a direct seller instead of retrying blocked pages.",
-          "Send up to two strong leads and optionally one equally suitable backup from a different retailer already found. Prefer direct, readable product pages with stock and price. Consider Google Shopping seeds.",
+          preferIndependentStores(role, brief, focus)
+            ? "Prefer two different makers or specialty retailers with readable product pages. Honor explicit store requests. Use marketplaces only if no direct alternatives fit."
+            : "Consider any retailer within the brief. Prefer readable product pages with price and stock.",
+          "Send up to two new leads. Consider the Google Shopping seeds. Use a dashboard lookup or any available web search tool to find specific retailer URLs.",
           "For a matching seed, preserve its seedId. For any other lead use null and give a direct HTTPS retailer product URL. A seed can have a null URL.",
           memoryInstruction,
           "In the final highlights list, write up to two useful findings, open questions, or follow-ups for teammates.",
@@ -458,7 +449,7 @@ export async function searchWithHarness(brief, {
           ] : []),
           "If the listing does not show delivery coverage, find and open the retailer's shipping policy using the same tools. Explicit coverage for the destination in the policy is enough if the item is eligible. A storefront locale alone is insufficient. Give the policy URL in notes when it establishes coverage.",
           "Include only listings with confirmed price, stock, and destination. Use null for unknown shipping cost and disclose it. Include known shipping in the budget. Treat estimated arrival separately from destination, flag uncertainty, and exclude known late items. Do not add products to a cart.",
-          "Use the exact URL you verified. On Amazon, /dp/, /gp/product/ and /clp/ may represent the same ASIN. Never change variant, seller, or marketplace. If the original is blocked, use an equivalent page already found or try it within the lookup limit.",
+          "Use the exact URL you verified. Alternate Amazon paths must match the ASIN, variant and offer. Avoid repeating blocked requests.",
           "Check the most promising leads first. For each rejected or unreviewed candidate, state which checks succeeded and what remains unconfirmed. If a scout URL fails and you find a replacement for the same product, give its exact URL in notes so the scouts can submit it in the next turn.",
           ...(brief.comparePriceBands ? ["Check the strongest lead in each requested price range before checking additional leads at the same price."] : []),
           `Format: {"gifts":[{"candidateId":0,"name":"Item","category":"Category","price":25,"currency":"USD","merchant":"Store","url":"https://retailer.example/item","reason":"Why it fits","caveat":"Tax or delivery caveat","inStock":true,${requirePageEvidence ? '"stockQuote":"In stock",' : ""}"shipsToRegion":true,"shippingCost":null}],"rejected":[{"candidateId":1,"reason":"Retailer could not confirm stock"}],"notes":[]}`,
