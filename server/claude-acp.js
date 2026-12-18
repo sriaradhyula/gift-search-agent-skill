@@ -297,7 +297,7 @@ function receiveMemory(writeHighlight) {
 // that dominated discovery, unless the brief explicitly calls for it.
 export function preferIndependentStores({ id }, brief, focus) {
   return !id.endsWith("-1") && !/\b(?:amazon|asin|amzn)\b/i.test(
-    [brief.interests, brief.recipient, brief.occasion, brief.exclude, focus].join(" "),
+    [brief.interests, brief.recipient, brief.occasion, brief.region, brief.exclude, focus].join(" "),
   );
 }
 
@@ -418,7 +418,7 @@ export async function searchWithHarness(brief, {
           "If no interests are given, use the recipient, occasion, and budget to find broadly suitable gifts.",
           "Read the shared board. Use earlier leads, verification decisions, and open questions to choose a fresh search angle. Avoid leads already posted.",
           preferIndependentStores(role, brief, focus)
-            ? "Prefer two different makers or specialty retailers with readable product pages. Honor explicit store requests. Use marketplaces only if no direct alternatives fit."
+            ? "Find two different direct sellers. Another scout covers Amazon, so use non-Amazon product URLs and search for makers or specialty shops. Honor store restrictions in the brief."
             : "Consider any retailer within the brief. Prefer readable product pages with price and stock.",
           "Send up to two new leads. Consider the Google Shopping seeds. Use a dashboard lookup or any available web search tool to find specific retailer URLs.",
           "For a matching seed, preserve its seedId. For any other lead use null and give a direct HTTPS retailer product URL. A seed can have a null URL.",

@@ -233,6 +233,18 @@ export function diverseHits(hits) {
     .slice(0, 6).map(({ hit }) => hit);
 }
 
+// Restrict discovery for the specialist scouts only. Exact listing lookups,
+// shipping checks and the unrestricted scout never use this filter.
+export function webSearchRequest(query, independent) {
+  const text = independent ? query.replace(/(^|\s)site:(?:[\w-]+\.)*amazon\.com(?=\s|$)/gi, " ").trim() : query;
+  const request = {
+    webSearchId: "web-search.v1", searchQuery: [...(text || query)].slice(0, 200).join(""),
+    maxResults: independent ? 12 : 6,
+  };
+  if (independent) request.filters = { domainFilter: { exclude: ["amazon.com"] } };
+  return request;
+}
+
 async function searchWeb(query, brief, key, signal, independent) {
   if (usesAgentCoreSearch) {
     try {
@@ -240,9 +252,7 @@ async function searchWeb(query, brief, key, signal, independent) {
       agentCoreClient ??= new BedrockAgentCoreClient({
         region: agentCoreRegion, endpoint: agentCoreEndpoint, maxAttempts: 2,
       });
-      const command = new InvokeWebSearchCommand({
-        webSearchId: "web-search.v1", searchQuery: [...query].slice(0, 200).join(""), maxResults: independent ? 12 : 6,
-      });
+      const command = new InvokeWebSearchCommand(webSearchRequest(query, independent));
       let attempt = 0;
       // Wrap the transport inside the SDK retry loop. Never record signed HTTP headers or request bodies.
       command.middlewareStack.addRelativeTo(next => args =>
@@ -297,7 +307,7 @@ export async function collectRetailerEvidence(lookups, { brief, key, signal, act
     const evidence = await traceStep(label, "tool", isPage ? { url: input } : { query: input }, async () => {
       const result = isPage
         ? await fetchRetailer(input, signal)
-        : await searchWeb(input.slice(0, 220), brief, key, signal, independent && !/\bsite:/i.test(input));
+        : await searchWeb(input.slice(0, 220), brief, key, signal, independent);
       if (result.error && !isPage && !usesAgentCoreSearch) traceFailure(result.error);
       return result;
     });

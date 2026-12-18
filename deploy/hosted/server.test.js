@@ -21,7 +21,7 @@ import { examples, runSample } from "../../docs/sample.js";
 import { runGiftTeam } from "../../server/gift-team.js";
 import { listingKey, productKey, verifiedGifts } from "../../server/search.js";
 import { hasListingEvidence, preferIndependentStores } from "../../server/claude-acp.js";
-import { collectRetailerEvidence, diverseHits, readablePage, retailerThumbnailUrl } from "../../server/retailer-evidence.js";
+import { collectRetailerEvidence, diverseHits, readablePage, retailerThumbnailUrl, webSearchRequest } from "../../server/retailer-evidence.js";
 
 async function availablePort() {
   const reservation = createServer().listen(0, "127.0.0.1");
@@ -145,6 +145,18 @@ test("broaden discovery before trimming results without dropping single-store op
   assert.equal(mixed.length, 6);
   assert.deepEqual(mixed.slice(0, 4), [...shops, hits[0]]);
   assert.equal(mixed.filter(x => hits.includes(x)).length, 1);
+});
+
+test("only specialist discovery requests filter the dominant marketplace", () => {
+  const query = "tea gift site:amazon.com";
+  assert.deepEqual(webSearchRequest(query, false), { webSearchId: "web-search.v1", searchQuery: query, maxResults: 6 });
+  const request = webSearchRequest(query, true);
+  assert.equal(request.searchQuery, "tea gift");
+  assert.deepEqual(request.filters, { domainFilter: { exclude: ["amazon.com"] } });
+  assert.equal(webSearchRequest("site:www.amazon.com tea", true).searchQuery, "tea");
+  assert.equal(webSearchRequest("site:shop.example.org tea", true).searchQuery, "site:shop.example.org tea");
+  assert.equal(webSearchRequest("site:amazon.com.example.org tea", true).searchQuery, "site:amazon.com.example.org tea");
+  assert.equal(webSearchRequest("x".repeat(201), true).searchQuery.length, 200);
 });
 
 test("a readable alternate listing can qualify when the original page failed", async () => {
